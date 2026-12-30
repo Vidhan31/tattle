@@ -316,10 +316,10 @@ void CleanupBpe::encodeText(std::string_view text, std::vector<std::uint32_t>& i
 void CleanupBpe::encodePiece(std::string_view piece, std::vector<std::uint32_t>& ids) const {
     std::vector<std::uint32_t> symbols;
     symbols.reserve(piece.size());
-    for (char ch : piece) {
+    for (const char ch : piece) {
         const auto byte = static_cast<unsigned char>(ch);
-        if (m_bytes[byte].has_value()) {
-            symbols.push_back(*m_bytes[byte]);
+        if (const auto id = m_bytes[byte]; id.has_value()) {
+            symbols.push_back(*id);
         }
     }
     while (symbols.size() >= 2) {

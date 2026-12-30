@@ -630,7 +630,7 @@ std::optional<ParsedNumber> numberValue(std::span<const std::string> words) {
     if (!iv) {
         return std::nullopt;
     }
-    return ParsedNumber {.whole = *iv, .written = u128ToString(*iv)};
+    return ParsedNumber {.whole = iv, .written = u128ToString(*iv)};
 }
 
 std::string formatAmount(std::string_view symbol, const ParsedNumber& p) {
@@ -1040,7 +1040,11 @@ std::optional<std::string> formatNumber(const std::vector<std::string_view>& tok
                 if (whole && cents && *cents < 100) {
                     const std::string wStr = (*whole >= 1000) ? groupedNumber(*whole) : u128ToString(*whole);
                     const std::string cStr = (*cents < 10) ? ("0" + u128ToString(*cents)) : u128ToString(*cents);
-                    return std::string(*sym) + wStr + "." + cStr;
+                    std::string out(*sym);
+                    out.append(wStr);
+                    out.push_back('.');
+                    out.append(cStr);
+                    return out;
                 }
                 break;
             }
@@ -1170,7 +1174,7 @@ std::optional<std::string> formatEmail(const std::vector<std::string_view>& toke
             }
         }
     }
-    const std::string joined = symbolJoin(norms);
+    std::string joined = symbolJoin(norms);
     if (std::ranges::count(joined, '@') != 1) {
         return std::nullopt;
     }
