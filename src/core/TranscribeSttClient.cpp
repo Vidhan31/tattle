@@ -15,6 +15,14 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+bool isSupportedCohereLanguage(const QString& normalizedCode) {
+    static const QStringList kCodes = {u"ar"_s, u"de"_s, u"el"_s, u"en"_s, u"es"_s, u"fr"_s, u"it"_s,
+                                       u"ja"_s, u"ko"_s, u"nl"_s, u"pl"_s, u"pt"_s, u"vi"_s, u"zh"_s};
+    return kCodes.contains(normalizedCode);
+}
+} // namespace
+
 TranscribeSttClient::TranscribeSttClient(QObject* parent)
     : AbstractOfflineSttClient(parent)
     , m_worker(new TranscribeWorker()) {
@@ -294,12 +302,30 @@ void TranscribeSttClient::transcribe(const QByteArray& wavData) {
     m_activeRequestId = reqId;
     m_dispatchedModelId.clear();
     m_dispatchedLanguage.clear();
+    m_dispatchedTranscriptStyle.clear();
     m_dispatchedEnglishOnly = false;
+    m_dispatchedAlreadyFormatted = false;
     if (m_modelManager) {
         const QString selId = m_modelManager->selectedModelId();
         m_dispatchedModelId = selId;
         if (const auto item = m_modelManager->model(selId)) {
             m_dispatchedEnglishOnly = item->englishOnly;
+        }
+        if (selId.startsWith(u"cohere-"_s)) {
+            const QSettings settings;
+            const QString lang = TranscriptionResult::normalizeLanguageTag(
+                settings.value(SettingsKeys::kCohereLanguage.toString()).toString());
+            if (isSupportedCohereLanguage(lang)) {
+                m_dispatchedLanguage = lang;
+            }
+            const QString style =
+                settings.value(SettingsKeys::kCohereTranscriptStyle.toString()).toString().trimmed().toLower();
+            if (style == u"clean"_s) {
+                m_dispatchedTranscriptStyle = u"clean"_s;
+                m_dispatchedAlreadyFormatted = true;
+            } else {
+                m_dispatchedTranscriptStyle = u"verbatim"_s;
+            }
         }
     }
 #ifdef TATTLE_HAS_TINYASR
@@ -315,7 +341,7 @@ void TranscribeSttClient::transcribe(const QByteArray& wavData) {
         m_worker->resetAbort();
     }
 
-    emit requestTranscribe(reqId, wavData, m_dispatchedLanguage, QString());
+    emit requestTranscribe(reqId, wavData, m_dispatchedLanguage, QString(), m_dispatchedTranscriptStyle);
 }
 
 void TranscribeSttClient::cancel() {
@@ -402,6 +428,7 @@ void TranscribeSttClient::onWorkerTranscriptionFinished(uint64_t requestId, cons
     meta.isCloud = false;
     meta.providerId = u"transcribe"_s;
     meta.modelId = m_dispatchedModelId;
+    meta.alreadyFormatted = m_dispatchedAlreadyFormatted;
     const QString normDetected = TranscriptionResult::normalizeLanguageTag(detectedLanguage);
     if (!normDetected.isEmpty()) {
         meta.language = normDetected;
@@ -410,6 +437,9 @@ void TranscribeSttClient::onWorkerTranscriptionFinished(uint64_t requestId, cons
     } else if (m_dispatchedEnglishOnly) {
         meta.language = u"en"_s;
         meta.languageSource = TranscriptionResult::LanguageSource::ModelEnglishOnly;
+    } else if (!m_dispatchedLanguage.isEmpty()) {
+        meta.language = m_dispatchedLanguage;
+        meta.languageSource = TranscriptionResult::LanguageSource::UserSelected;
     } else {
         meta.languageSource = TranscriptionResult::LanguageSource::Unknown;
     }

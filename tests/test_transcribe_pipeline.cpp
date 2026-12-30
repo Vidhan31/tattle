@@ -4,13 +4,17 @@
 #include <QCoreApplication>
 #include <QDataStream>
 #include <QFile>
+#include <QSettings>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
+#include "common/SettingsKeys.h"
 #include "TranscribeModelManager.h"
 #include "TranscribeSttClient.h"
 #include "TranscribeWorker.h"
+#include "TranscriptPostProcessor.h"
 #include "WavDecoder.h"
 
 #include <cmath>
@@ -57,6 +61,25 @@ class TestTranscribePipeline : public QObject {
     Q_OBJECT
 
 private slots:
+    void initTestCase() {
+        QStandardPaths::setTestModeEnabled(true);
+        QCoreApplication::setOrganizationName(u"TattleTest"_s);
+        QCoreApplication::setApplicationName(u"TattleTest_TranscribePipeline"_s);
+        QSettings().clear();
+        QSettings().sync();
+    }
+
+    void cleanupTestCase() {
+        QSettings().clear();
+        QSettings().sync();
+        QStandardPaths::setTestModeEnabled(false);
+    }
+
+    void cleanup() {
+        QSettings().clear();
+        QSettings().sync();
+    }
+
     void testAudioResampling_48kFloatTo16kMono() {
         constexpr int sampleRate = 48000;
         constexpr int frameCount = 48000;
@@ -455,6 +478,135 @@ private slots:
             client->loadModel(u"/tmp/nonexistent_test_model.gguf"_s);
             client->cancel();
         }
+    }
+
+    void testCohereDispatchMetadataAndPostProcessRouting() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString coherePath = tempDir.path() + u"/cohere-transcribe-2.0-nano-Q8_0.gguf"_s;
+        const QString whisperPath = tempDir.path() + u"/whisper-tiny.en-Q8_0.gguf"_s;
+        for (const QString& path : {coherePath, whisperPath}) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("GGUFmock");
+            f.close();
+        }
+
+        TranscribeModelManager manager;
+        manager.setModelsDirectory(tempDir.path());
+        manager.scanInstalledModels();
+        manager.setSelectedModelId(u"cohere-transcribe-2.0-nano"_s);
+
+        TranscribeSttClient client;
+        client.setModelManager(&manager);
+
+        const auto markLoaded = [&](const QString& path) {
+            QSignalSpy loadSpy(&client, &TranscribeSttClient::requestLoadModel);
+            client.loadModel(path);
+            QCOMPARE(loadSpy.count(), 1);
+            const uint64_t loadId = loadSpy.first().at(0).toULongLong();
+            QMetaObject::invokeMethod(&client, "onWorkerModelLoaded", Q_ARG(uint64_t, loadId), Q_ARG(QString, path),
+                                      Q_ARG(bool, true), Q_ARG(QString, QString()), Q_ARG(QString, u"CPU"_s));
+            QVERIFY(client.isReady());
+        };
+
+        markLoaded(coherePath);
+
+        const QByteArray wav = createWav(16000, 1, 16, 1, QByteArray(3200, 0));
+        QSignalSpy reqSpy(&client, &TranscribeSttClient::requestTranscribe);
+        QSignalSpy readySpy(&client, &TranscribeSttClient::transcriptionReady);
+
+        const auto runCase = [&](const QString& settingLang, const QString& settingStyle,
+                                 const QString& expectedLang, const QString& expectedStyle,
+                                 const QString& text) -> TranscriptionResult {
+            QSettings settings;
+            settings.setValue(SettingsKeys::kCohereLanguage.toString(), settingLang);
+            settings.setValue(SettingsKeys::kCohereTranscriptStyle.toString(), settingStyle);
+            settings.sync();
+
+            reqSpy.clear();
+            readySpy.clear();
+            client.transcribe(wav);
+            if (!QTest::qVerify(reqSpy.count() == 1, "reqSpy.count() == 1", "requestTranscribe not emitted", __FILE__,
+                                __LINE__)) {
+                return {};
+            }
+            const uint64_t reqId = reqSpy.first().at(0).toULongLong();
+            const QString dispatchedLang = reqSpy.first().at(2).toString();
+            const QString dispatchedStyle = reqSpy.first().at(4).toString();
+            QTest::qCompare(dispatchedLang, expectedLang, "dispatchedLang", "expectedLang", __FILE__, __LINE__);
+            QTest::qCompare(dispatchedStyle, expectedStyle, "dispatchedStyle", "expectedStyle", __FILE__, __LINE__);
+
+            QMetaObject::invokeMethod(&client, "onWorkerTranscriptionFinished", Q_ARG(uint64_t, reqId),
+                                      Q_ARG(QString, text), Q_ARG(QString, QString()));
+            if (!QTest::qVerify(readySpy.count() == 1, "readySpy.count() == 1", "transcriptionReady not emitted",
+                                __FILE__, __LINE__)) {
+                return {};
+            }
+            return client.lastTranscriptionResult();
+        };
+
+        const TranscriptionResult autoVerbatim = runCase(u"auto"_s, u"verbatim"_s, QString(), u"verbatim"_s, u"um hi"_s);
+        QCOMPARE(autoVerbatim.language, QString());
+        QCOMPARE(autoVerbatim.languageSource, TranscriptionResult::LanguageSource::Unknown);
+        QVERIFY(!autoVerbatim.alreadyFormatted);
+        QCOMPARE(TranscriptPostProcessor::chooseRoute(autoVerbatim, SettingsManager::CleanupMode::Local, false, true),
+                 TranscriptPostProcessor::Route::Bypass);
+
+        const TranscriptionResult enVerbatim = runCase(u"en"_s, u"verbatim"_s, u"en"_s, u"verbatim"_s, u"um hi"_s);
+        QCOMPARE(enVerbatim.language, u"en"_s);
+        QCOMPARE(enVerbatim.languageSource, TranscriptionResult::LanguageSource::UserSelected);
+        QVERIFY(!enVerbatim.alreadyFormatted);
+        QVERIFY(enVerbatim.isEstablishedEnglish());
+        QCOMPARE(TranscriptPostProcessor::chooseRoute(enVerbatim, SettingsManager::CleanupMode::Local, false, true),
+                 TranscriptPostProcessor::Route::Local);
+
+        const TranscriptionResult enClean = runCase(u"en"_s, u"clean"_s, u"en"_s, u"clean"_s, u"Hi."_s);
+        QCOMPARE(enClean.language, u"en"_s);
+        QCOMPARE(enClean.languageSource, TranscriptionResult::LanguageSource::UserSelected);
+        QVERIFY(enClean.alreadyFormatted);
+        QCOMPARE(TranscriptPostProcessor::chooseRoute(enClean, SettingsManager::CleanupMode::Local, false, true),
+                 TranscriptPostProcessor::Route::Bypass);
+
+        const TranscriptionResult frVerbatim = runCase(u"fr"_s, u"verbatim"_s, u"fr"_s, u"verbatim"_s, u"bonjour"_s);
+        QCOMPARE(frVerbatim.language, u"fr"_s);
+        QCOMPARE(frVerbatim.languageSource, TranscriptionResult::LanguageSource::UserSelected);
+        QVERIFY(!frVerbatim.isEstablishedEnglish());
+        QCOMPARE(TranscriptPostProcessor::chooseRoute(frVerbatim, SettingsManager::CleanupMode::Local, false, true),
+                 TranscriptPostProcessor::Route::Bypass);
+
+        const TranscriptionResult unsupportedLang =
+            runCase(u"hi"_s, u"invalid"_s, QString(), u"verbatim"_s, u"hello"_s);
+        QCOMPARE(unsupportedLang.language, QString());
+        QCOMPARE(unsupportedLang.languageSource, TranscriptionResult::LanguageSource::Unknown);
+        QVERIFY(!unsupportedLang.alreadyFormatted);
+
+        // Stale completion from an older request ID must be ignored.
+        readySpy.clear();
+        client.transcribe(wav);
+        const uint64_t activeReqId = reqSpy.last().at(0).toULongLong();
+        QMetaObject::invokeMethod(&client, "onWorkerTranscriptionFinished", Q_ARG(uint64_t, activeReqId - 1),
+                                  Q_ARG(QString, u"stale text"_s), Q_ARG(QString, u"fr"_s));
+        QCOMPARE(readySpy.count(), 0);
+        QCOMPARE(client.lastTranscriptionResult().text, u"hello"_s);
+        client.cancel();
+
+        // Switching from Cohere Clean (en) to Whisper English-only must reset Cohere dispatch flags.
+        manager.setSelectedModelId(u"whisper-tiny.en"_s);
+        markLoaded(whisperPath);
+        reqSpy.clear();
+        readySpy.clear();
+        client.transcribe(wav);
+        QCOMPARE(reqSpy.count(), 1);
+        QCOMPARE(reqSpy.first().at(2).toString(), QString());
+        QCOMPARE(reqSpy.first().at(4).toString(), QString());
+        const uint64_t whisperReqId = reqSpy.first().at(0).toULongLong();
+        QMetaObject::invokeMethod(&client, "onWorkerTranscriptionFinished", Q_ARG(uint64_t, whisperReqId),
+                                  Q_ARG(QString, u"um test"_s), Q_ARG(QString, QString()));
+        const TranscriptionResult whisperRes = client.lastTranscriptionResult();
+        QCOMPARE(whisperRes.language, u"en"_s);
+        QCOMPARE(whisperRes.languageSource, TranscriptionResult::LanguageSource::ModelEnglishOnly);
+        QVERIFY(!whisperRes.alreadyFormatted);
     }
 };
 

@@ -40,6 +40,7 @@ void TranscribeWorker::cleanupContext() {
     }
     m_activeDevice.clear();
     m_maxAudioMs = 0;
+    m_supportsTranscriptStyle = false;
 }
 
 void TranscribeWorker::loadModel(uint64_t loadRequestId, const QString& modelPath, bool useGpu) {
@@ -143,6 +144,7 @@ void TranscribeWorker::loadModel(uint64_t loadRequestId, const QString& modelPat
     if (transcribe_model_get_capabilities(m_model, &caps) == TRANSCRIBE_OK) {
         m_maxAudioMs = caps.max_audio_ms;
     }
+    m_supportsTranscriptStyle = transcribe_model_supports(m_model, TRANSCRIBE_FEATURE_TRANSCRIPT_STYLE);
 
     const char* backend = transcribe_model_backend(m_model);
     const QString backendStr = backend ? QString::fromUtf8(backend).toUpper() : u"CPU"_s;
@@ -220,7 +222,7 @@ bool TranscribeWorker::isLoadAborted(uint64_t loadRequestId) const {
 }
 
 void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData, const QString& language,
-                                  const QString& prompt) {
+                                  const QString& prompt, const QString& transcriptStyle) {
     m_runningRequestId.store(requestId, std::memory_order_release);
     struct RunningGuard {
         std::atomic<uint64_t>& var;
@@ -297,6 +299,15 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
     rparams.itn = TRANSCRIBE_ITN_MODE_DEFAULT;
     rparams.diarize = TRANSCRIBE_DIARIZE_MODE_DEFAULT;
 
+    if (m_supportsTranscriptStyle) {
+        const QString style = transcriptStyle.trimmed().toLower();
+        if (style == u"clean"_s) {
+            rparams.transcript_style = TRANSCRIBE_TRANSCRIPT_STYLE_CLEAN;
+        } else if (style == u"verbatim"_s) {
+            rparams.transcript_style = TRANSCRIBE_TRANSCRIPT_STYLE_VERBATIM;
+        }
+    }
+
     QByteArray langUtf8;
     if (!language.isEmpty() && language != u"auto"_s) {
         langUtf8 = language.toUtf8();
@@ -314,7 +325,8 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
     const int sampleCount = static_cast<int>(pcmf32.size());
     qCDebug(lcSpeech) << "TranscribeWorker: Running inference for request" << requestId << "on" << sampleCount
                       << "samples (~" << (sampleCount / 16000.0F)
-                      << "s of audio) with lang:" << (rparams.language ? rparams.language : "auto");
+                      << "s of audio) with lang:" << (rparams.language ? rparams.language : "auto")
+                      << "style:" << rparams.transcript_style;
 
     const transcribe_status status =
         transcribe_run(m_session, pcmf32.data(), static_cast<int>(pcmf32.size()), &rparams);

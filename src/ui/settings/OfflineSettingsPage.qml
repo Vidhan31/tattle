@@ -51,6 +51,8 @@ Item {
                                                                                      "moonshine-") : 0
             readonly property int parakeetTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix(
                                                                                     "parakeet-") : 0
+            readonly property int cohereTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix(
+                                                                                  "cohere-") : 0
             readonly property int tinyAsrTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix(
                                                                                    "tinyasr-") : 0
             readonly property int allTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix("") : 0
@@ -91,6 +93,78 @@ Item {
                     code: "uk"
                 }
             ]
+            readonly property var cohereLanguages: [
+                {
+                    name: qsTr("Auto-detect"),
+                    code: "auto"
+                },
+                {
+                    name: qsTr("English"),
+                    code: "en"
+                },
+                {
+                    name: qsTr("Arabic"),
+                    code: "ar"
+                },
+                {
+                    name: qsTr("Chinese"),
+                    code: "zh"
+                },
+                {
+                    name: qsTr("Dutch"),
+                    code: "nl"
+                },
+                {
+                    name: qsTr("French"),
+                    code: "fr"
+                },
+                {
+                    name: qsTr("German"),
+                    code: "de"
+                },
+                {
+                    name: qsTr("Greek"),
+                    code: "el"
+                },
+                {
+                    name: qsTr("Italian"),
+                    code: "it"
+                },
+                {
+                    name: qsTr("Japanese"),
+                    code: "ja"
+                },
+                {
+                    name: qsTr("Korean"),
+                    code: "ko"
+                },
+                {
+                    name: qsTr("Polish"),
+                    code: "pl"
+                },
+                {
+                    name: qsTr("Portuguese"),
+                    code: "pt"
+                },
+                {
+                    name: qsTr("Spanish"),
+                    code: "es"
+                },
+                {
+                    name: qsTr("Vietnamese"),
+                    code: "vi"
+                }
+            ]
+            readonly property var cohereTranscriptStyles: [
+                {
+                    name: qsTr("Verbatim"),
+                    code: "verbatim"
+                },
+                {
+                    name: qsTr("Clean (remove fillers)"),
+                    code: "clean"
+                }
+            ]
 
             property string selectedFamily: {
                 const downloading = ModelCatalog.downloadingModelId;
@@ -101,6 +175,8 @@ Item {
                     return "moonshine";
                     if (downloading.startsWith("parakeet-"))
                     return "parakeet";
+                    if (downloading.startsWith("cohere-"))
+                    return "cohere";
                     if (downloading.startsWith("tinyasr-"))
                     return "tinyasr";
                 }
@@ -109,6 +185,8 @@ Item {
                 return "moonshine";
                 if (active.includes("parakeet"))
                 return "parakeet";
+                if (active.startsWith("cohere-"))
+                return "cohere";
                 if (active.startsWith("tinyasr-"))
                 return "tinyasr";
                 return "whisper";
@@ -182,6 +260,15 @@ Item {
                 }
 
                 StyledButton {
+                    text: qsTr("Cohere (%1)").arg(libraryCard.cohereTotal)
+                    size: "small"
+                    variant: libraryCard.selectedFamily === "cohere" ? "primary" : "secondary"
+                    onClicked: {
+                        libraryCard.selectedFamily = "cohere";
+                    }
+                }
+
+                StyledButton {
                     text: qsTr("TinyASR (%1)").arg(libraryCard.tinyAsrTotal)
                     size: "small"
                     visible: libraryCard.tinyAsrTotal > 0
@@ -235,6 +322,7 @@ Item {
                         required property bool canDelete
 
                         readonly property bool tinyAsr: modelId.startsWith("tinyasr-")
+                        readonly property bool cohere: modelId.startsWith("cohere-")
 
                         readonly property bool inFamily: {
                             if (libraryCard.selectedFamily === "all") {
@@ -349,6 +437,52 @@ Item {
                                         currentIndex: Math.max(0, indexOfValue(AppSettings.tinyAsrLanguage))
                                         onActivated: index => {
                                             AppSettings.tinyAsrLanguage = languagePicker.valueAt(index);
+                                        }
+                                    }
+                                }
+                            }
+
+                            Loader {
+                                Layout.fillWidth: true
+                                active: modelCard.isSelected && modelCard.cohere
+                                visible: active
+
+                                sourceComponent: ColumnLayout {
+                                    spacing: Theme.spacingXs
+
+                                    PreferenceRow {
+                                        title: qsTr("Spoken Language")
+                                        layoutVertical: true
+
+                                        StyledComboBox {
+                                            id: cohereLanguagePicker
+                                            Layout.fillWidth: true
+                                            enabled: !DaemonClient.isBusy
+                                            textRole: "name"
+                                            valueRole: "code"
+                                            model: libraryCard.cohereLanguages
+                                            currentIndex: Math.max(0, indexOfValue(AppSettings.cohereLanguage))
+                                            onActivated: index => {
+                                                AppSettings.cohereLanguage = cohereLanguagePicker.valueAt(index);
+                                            }
+                                        }
+                                    }
+
+                                    PreferenceRow {
+                                        title: qsTr("Transcript Style")
+                                        layoutVertical: true
+
+                                        StyledComboBox {
+                                            id: cohereStylePicker
+                                            Layout.fillWidth: true
+                                            enabled: !DaemonClient.isBusy
+                                            textRole: "name"
+                                            valueRole: "code"
+                                            model: libraryCard.cohereTranscriptStyles
+                                            currentIndex: Math.max(0, indexOfValue(AppSettings.cohereTranscriptStyle))
+                                            onActivated: index => {
+                                                AppSettings.cohereTranscriptStyle = cohereStylePicker.valueAt(index);
+                                            }
                                         }
                                     }
                                 }

@@ -172,6 +172,34 @@ void TranscribeModelManager::initPresets() {
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
+            .id = u"cohere-transcribe-2.0-nano"_s,
+            .name = tr("Cohere Transcribe 2.0 Nano (Multilingual)"),
+            .fileName = u"cohere-transcribe-2.0-nano-Q8_0.gguf"_s,
+            .downloadUrl =
+                u"https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf"_s,
+            .sizeBytes = 527797280LL,
+            .sizeFormatted = u"~503 MiB"_s,
+            .memoryFormatted = u"~0.7–1.0 GB RAM/VRAM"_s,
+            .description = tr("Compact 450M FastConformer model for 14 languages with optional clean mode."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89")),
+            .installedSizeFormatted = {},
+            .speedFormatted = {}},
+        TranscribeModelItem {
+            .id = u"cohere-transcribe-2.0"_s,
+            .name = tr("Cohere Transcribe 2.0 (Multilingual)"),
+            .fileName = u"cohere-transcribe-2.0-Q8_0.gguf"_s,
+            .downloadUrl =
+                u"https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q8_0.gguf"_s,
+            .sizeBytes = 2352361856LL,
+            .sizeFormatted = u"~2.19 GiB"_s,
+            .memoryFormatted = u"~2.4–2.7 GB RAM/VRAM"_s,
+            .description = tr("High-accuracy 2B FastConformer model for 14 languages with optional clean mode."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca")),
+            .installedSizeFormatted = {},
+            .speedFormatted = {}},
+        TranscribeModelItem {
             .id = u"moonshine-tiny"_s,
             .name = tr("Moonshine Tiny (English)"),
             .fileName = u"moonshine-tiny-Q8_0.gguf"_s,

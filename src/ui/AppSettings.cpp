@@ -32,6 +32,24 @@ const auto kDefaultGeminiModel = u"gemini-3.5-transcribe"_s;
 const auto kDefaultGeminiMode = u"smart"_s;
 const auto kDefaultMetaMusaModel = u"muse-voice-transcribe-1.0"_s;
 const auto kDefaultSarvamLanguage = u"auto"_s;
+const auto kDefaultCohereLanguage = u"auto"_s;
+const auto kDefaultCohereTranscriptStyle = u"verbatim"_s;
+
+bool isSupportedCohereLanguage(const QString& code) {
+    static const QStringList kCodes = {u"auto"_s, u"ar"_s, u"de"_s, u"el"_s, u"en"_s, u"es"_s, u"fr"_s, u"it"_s,
+                                       u"ja"_s,   u"ko"_s, u"nl"_s, u"pl"_s, u"pt"_s, u"vi"_s, u"zh"_s};
+    return kCodes.contains(code);
+}
+
+QString normalizeCohereLanguage(const QString& raw) {
+    const QString trimmed = raw.trimmed().toLower();
+    return isSupportedCohereLanguage(trimmed) ? trimmed : kDefaultCohereLanguage;
+}
+
+QString normalizeCohereTranscriptStyle(const QString& raw) {
+    const QString trimmed = raw.trimmed().toLower();
+    return (trimmed == u"clean"_s) ? u"clean"_s : kDefaultCohereTranscriptStyle;
+}
 const auto kDefaultSarvamMode = u"transcribe"_s;
 const auto kDefaultSarvamStylePreset = u"clean"_s;
 const auto kDefaultLlmModel = u"openai/gpt-oss-20b"_s;
@@ -113,6 +131,18 @@ AppSettings::AppSettings(QObject* parent)
                 if (m_tinyAsrLanguage != val) {
                     m_tinyAsrLanguage = val;
                     emit tinyAsrLanguageChanged();
+                }
+            } else if (key == SettingsKeys::kCohereLanguage) {
+                const QString val = normalizeCohereLanguage(value.toString());
+                if (m_cohereLanguage != val) {
+                    m_cohereLanguage = val;
+                    emit cohereLanguageChanged();
+                }
+            } else if (key == SettingsKeys::kCohereTranscriptStyle) {
+                const QString val = normalizeCohereTranscriptStyle(value.toString());
+                if (m_cohereTranscriptStyle != val) {
+                    m_cohereTranscriptStyle = val;
+                    emit cohereTranscriptStyleChanged();
                 }
             } else if (key == SettingsKeys::kSarvamMode) {
                 const QString val = value.toString();
@@ -268,6 +298,10 @@ void AppSettings::loadPersistedValues() {
     m_sarvamModel = getVal(SettingsKeys::kSarvamModel, QString()).toString().trimmed();
     m_sarvamLanguage = getVal(SettingsKeys::kSarvamLanguage, kDefaultSarvamLanguage).toString();
     m_tinyAsrLanguage = getVal(SettingsKeys::kTinyAsrLanguage, u"auto"_s).toString();
+    m_cohereLanguage =
+        normalizeCohereLanguage(getVal(SettingsKeys::kCohereLanguage, kDefaultCohereLanguage).toString());
+    m_cohereTranscriptStyle = normalizeCohereTranscriptStyle(
+        getVal(SettingsKeys::kCohereTranscriptStyle, kDefaultCohereTranscriptStyle).toString());
     m_sarvamMode = getVal(SettingsKeys::kSarvamMode, kDefaultSarvamMode).toString();
     if (m_sarvamMode != u"transcribe"_s && m_sarvamMode != u"codemix"_s && m_sarvamMode != u"translit"_s &&
         m_sarvamMode != u"verbatim"_s) {
@@ -509,6 +543,34 @@ void AppSettings::setTinyAsrLanguage(const QString& language) {
     m_tinyAsrLanguage = language;
     persistValue(SettingsKeys::kTinyAsrLanguage.toString(), language);
     emit tinyAsrLanguageChanged();
+}
+
+QString AppSettings::cohereLanguage() const {
+    return m_cohereLanguage;
+}
+
+void AppSettings::setCohereLanguage(const QString& language) {
+    const QString normalized = normalizeCohereLanguage(language);
+    if (m_cohereLanguage == normalized) {
+        return;
+    }
+    m_cohereLanguage = normalized;
+    persistValue(SettingsKeys::kCohereLanguage.toString(), normalized);
+    emit cohereLanguageChanged();
+}
+
+QString AppSettings::cohereTranscriptStyle() const {
+    return m_cohereTranscriptStyle;
+}
+
+void AppSettings::setCohereTranscriptStyle(const QString& style) {
+    const QString normalized = normalizeCohereTranscriptStyle(style);
+    if (m_cohereTranscriptStyle == normalized) {
+        return;
+    }
+    m_cohereTranscriptStyle = normalized;
+    persistValue(SettingsKeys::kCohereTranscriptStyle.toString(), normalized);
+    emit cohereTranscriptStyleChanged();
 }
 
 QString AppSettings::sarvamMode() const {

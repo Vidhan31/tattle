@@ -12,15 +12,17 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <limits>
+
 using namespace Qt::StringLiterals;
 
 class TranscribeModelManagerTest : public QObject {
     Q_OBJECT
 
 #ifdef TATTLE_HAS_TINYASR
-    static constexpr int expectedModelCount = 12;
+    static constexpr int expectedModelCount = 14;
 #else
-    static constexpr int expectedModelCount = 9;
+    static constexpr int expectedModelCount = 11;
 #endif
 
 private slots:
@@ -78,6 +80,10 @@ private slots:
             } else {
                 QVERIFY(item.fileName.endsWith(u".gguf"_s));
                 QVERIFY(item.downloadUrl.startsWith(u"https://huggingface.co/"_s));
+                if (item.id.startsWith(u"cohere-"_s)) {
+                    QCOMPARE(item.sha256.size(), 32);
+                    QVERIFY(!item.englishOnly);
+                }
             }
             QVERIFY(item.sizeBytes > 0);
             QVERIFY(!item.sizeFormatted.isEmpty());
@@ -96,6 +102,29 @@ private slots:
         const auto invalidOpt = manager.model(u"non_existent_model"_s);
         QVERIFY(!invalidOpt.has_value());
         QCOMPARE(manager.findModelIndex(u"non_existent_model"_s), -1);
+    }
+
+    void testCoherePresetsMetadataAndSha256() {
+        TranscribeModelManager manager;
+
+        const auto nano = manager.model(u"cohere-transcribe-2.0-nano"_s);
+        QVERIFY(nano.has_value());
+        QCOMPARE(nano->fileName, u"cohere-transcribe-2.0-nano-Q8_0.gguf"_s);
+        QCOMPARE(nano->sizeBytes, qint64(527797280));
+        QVERIFY(nano->downloadUrl.contains(u"/e964315c3683c5c767418452ccce0819f455ac11/"_s));
+        QCOMPARE(nano->sha256,
+                 QByteArray::fromHex("2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89"));
+        QVERIFY(!nano->englishOnly);
+
+        const auto full = manager.model(u"cohere-transcribe-2.0"_s);
+        QVERIFY(full.has_value());
+        QCOMPARE(full->fileName, u"cohere-transcribe-2.0-Q8_0.gguf"_s);
+        QCOMPARE(full->sizeBytes, qint64(2352361856));
+        QVERIFY(full->sizeBytes > std::numeric_limits<int>::max());
+        QVERIFY(full->downloadUrl.contains(u"/c5ee570b152bafdede71a08da15a10526d889209/"_s));
+        QCOMPARE(full->sha256,
+                 QByteArray::fromHex("5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca"));
+        QVERIFY(!full->englishOnly);
     }
 
     void testModelDownloaderBasics() {
@@ -127,6 +156,10 @@ private slots:
         QTest::newRow("matching digest") << QByteArray("hello") << hash << true << QByteArray("hello");
         QTest::newRow("same size with wrong digest")
             << QByteArray("jello") << hash << false << QByteArray("previous model");
+        QTest::newRow("size larger than expected")
+            << QByteArray("hello!") << hash << false << QByteArray("previous model");
+        QTest::newRow("size smaller than expected")
+            << QByteArray("hell") << hash << false << QByteArray("previous model");
         QTest::newRow("GGUF header without digest") << QByteArray("GGUF0") << QByteArray() << true << QByteArray("GGUF0");
     }
 
@@ -149,7 +182,8 @@ private slots:
         QVERIFY(server.listen(QHostAddress::LocalHost));
         connect(&server, &QTcpServer::newConnection, &server, [&]() {
             auto* socket = server.nextPendingConnection();
-            socket->write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n" + response);
+            socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(response.size()) +
+                          "\r\nConnection: close\r\n\r\n" + response);
             socket->disconnectFromHost();
         });
 

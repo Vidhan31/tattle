@@ -12,6 +12,8 @@ inline constexpr QStringView kSpeechCleanupMode = u"Speech/CleanupMode";
 
 inline constexpr QStringView kTranscribeSelectedModel = u"Transcribe/SelectedModel";
 inline constexpr QStringView kTinyAsrLanguage = u"Transcribe/TinyAsrLanguage";
+inline constexpr QStringView kCohereLanguage = u"Transcribe/CohereLanguage";
+inline constexpr QStringView kCohereTranscriptStyle = u"Transcribe/CohereTranscriptStyle";
 
 inline constexpr QStringView kCloudActiveProvider = u"Cloud/ActiveProvider";
 

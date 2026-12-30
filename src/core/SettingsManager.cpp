@@ -1141,5 +1141,9 @@ QVariantMap SettingsManager::allSettings() const {
     map.insert(SettingsKeys::kTranscribeSelectedModel.toString(), m_transcribeConfig.selectedModel);
     const QString tinyAsrLanguageKey = SettingsKeys::kTinyAsrLanguage.toString();
     map.insert(tinyAsrLanguageKey, getSetting(tinyAsrLanguageKey, u"auto"_s));
+    const QString cohereLanguageKey = SettingsKeys::kCohereLanguage.toString();
+    map.insert(cohereLanguageKey, getSetting(cohereLanguageKey, u"auto"_s));
+    const QString cohereTranscriptStyleKey = SettingsKeys::kCohereTranscriptStyle.toString();
+    map.insert(cohereTranscriptStyleKey, getSetting(cohereTranscriptStyleKey, u"verbatim"_s));
     return map;
 }

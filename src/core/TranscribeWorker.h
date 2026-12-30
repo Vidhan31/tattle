@@ -30,7 +30,7 @@ public:
     void loadModel(uint64_t loadRequestId, const QString& modelPath, bool useGpu = true);
     void unloadModel(uint64_t unloadRequestId = 0);
     void transcribe(uint64_t requestId, const QByteArray& wavData, const QString& language = QString(),
-                    const QString& prompt = QString());
+                    const QString& prompt = QString(), const QString& transcriptStyle = QString());
 
 signals:
     void modelLoaded(uint64_t loadRequestId, const QString& modelPath, bool success, const QString& error,
@@ -54,4 +54,5 @@ private:
     std::atomic<uint64_t> m_runningRequestId {0};
     QString m_activeDevice;
     int64_t m_maxAudioMs = 0;
+    bool m_supportsTranscriptStyle = false;
 };

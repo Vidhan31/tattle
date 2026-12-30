@@ -61,7 +61,7 @@ signals:
     void requestLoadModel(uint64_t loadRequestId, const QString& path, bool useGpu);
     void requestUnloadModel(uint64_t unloadRequestId);
     void requestTranscribe(uint64_t requestId, const QByteArray& wavData, const QString& language,
-                           const QString& prompt);
+                           const QString& prompt, const QString& transcriptStyle = QString());
 
 private:
     Q_INVOKABLE void onWorkerModelLoaded(uint64_t loadRequestId, const QString& modelPath, bool success,
@@ -95,6 +95,8 @@ private:
     QString m_lastError;
     QString m_dispatchedModelId;
     QString m_dispatchedLanguage;
+    QString m_dispatchedTranscriptStyle;
     bool m_dispatchedEnglishOnly = false;
+    bool m_dispatchedAlreadyFormatted = false;
     TranscriptionResult m_lastResult;
 };

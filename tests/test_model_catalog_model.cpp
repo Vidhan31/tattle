@@ -167,7 +167,15 @@ void TestModelCatalogModel::testPrefixCountsAndMatching() {
         catalogEntry(u"moonshine-tiny"_s, u"Moonshine Tiny (English)"_s, false, false, false, 0.0, 0),
         catalogEntry(u"moonshine-base"_s, u"Moonshine Base (English)"_s, true, false, false, 0.0, 0),
         catalogEntry(u"parakeet-tdt"_s, u"Parakeet TDT (Multilingual)"_s, false, false, false, 0.0, 0),
+        catalogEntry(u"cohere-transcribe-2.0-nano"_s, u"Cohere Transcribe 2.0 Nano (Multilingual)"_s, false, false,
+                     false, 0.0, 0),
+        catalogEntry(u"cohere-transcribe-2.0"_s, u"Cohere Transcribe 2.0 (Multilingual)"_s, true, false, false, 0.0, 0),
     };
+    QJsonObject fullCohere = models.last().toObject();
+    fullCohere[u"sizeBytes"_s] = qint64(2352361856);
+    fullCohere[u"totalBytes"_s] = qint64(2352361856);
+    fullCohere[u"bytesReceived"_s] = qint64(2352361856);
+    models[models.size() - 1] = fullCohere;
     model.applyCatalogJson(catalogJson(models));
 
     // Whisper counts
@@ -185,9 +193,18 @@ void TestModelCatalogModel::testPrefixCountsAndMatching() {
     QCOMPARE(model.installedCountForPrefix(u"parakeet-"_s), 0);
     QCOMPARE(model.availableCountForPrefix(u"parakeet-"_s), 1);
 
+    // Cohere counts and 64-bit byte preservation
+    QCOMPARE(model.totalCountForPrefix(u"cohere-"_s), 2);
+    QCOMPARE(model.installedCountForPrefix(u"cohere-"_s), 1);
+    QCOMPARE(model.availableCountForPrefix(u"cohere-"_s), 1);
+    const QModelIndex fullCohereIndex = model.index(models.size() - 1);
+    QCOMPARE(model.data(fullCohereIndex, ModelCatalogModel::SizeBytesRole).toLongLong(), qint64(2352361856));
+    QCOMPARE(model.data(fullCohereIndex, ModelCatalogModel::TotalBytesRole).toLongLong(), qint64(2352361856));
+    QCOMPARE(model.data(fullCohereIndex, ModelCatalogModel::BytesReceivedRole).toLongLong(), qint64(2352361856));
+
     // Total counts across all families
-    QCOMPARE(model.totalCountForPrefix(QString()), 6);
-    QCOMPARE(model.totalCountForPrefix(u""_s), 6);
+    QCOMPARE(model.totalCountForPrefix(QString()), 8);
+    QCOMPARE(model.totalCountForPrefix(u""_s), 8);
 
     // Matching with status filter
     QCOMPARE(model.matchingCount(u"whisper-"_s, u"all"_s, QString()), 3);
