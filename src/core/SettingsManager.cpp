@@ -1139,5 +1139,7 @@ QVariantMap SettingsManager::allSettings() const {
     map.insert(SettingsKeys::kNotificationsSystem.toString(), m_notificationConfig.systemNotificationsEnabled);
     map.insert(SettingsKeys::kCloudActiveProvider.toString(), m_cloudRouterConfig.activeProvider);
     map.insert(SettingsKeys::kTranscribeSelectedModel.toString(), m_transcribeConfig.selectedModel);
+    const QString tinyAsrLanguageKey = SettingsKeys::kTinyAsrLanguage.toString();
+    map.insert(tinyAsrLanguageKey, getSetting(tinyAsrLanguageKey, u"auto"_s));
     return map;
 }

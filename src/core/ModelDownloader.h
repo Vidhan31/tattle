@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QObject>
@@ -18,8 +19,10 @@ public:
     explicit ModelDownloader(QObject* parent = nullptr);
     ~ModelDownloader() override;
 
+    // Provide raw SHA-256 bytes for hash-based validation.
     bool startDownload(const QString& modelId, const QString& modelName, const QString& downloadUrl,
-                       const QString& destinationPath, qint64 expectedSizeBytes = 0);
+                       const QString& destinationPath, qint64 expectedSizeBytes = 0,
+                       const QByteArray& expectedSha256 = {});
     void cancelDownload(const QString& modelId = QString());
 
     bool isDownloadingAny() const;
@@ -56,6 +59,7 @@ private:
     QString m_destinationPath;
     QString m_partFilePath;
     qint64 m_expectedSizeBytes = 0;
+    QByteArray m_expectedSha256;
     QString m_downloadAbortReason;
     QString m_lastError;
 

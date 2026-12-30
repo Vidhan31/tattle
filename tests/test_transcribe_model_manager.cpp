@@ -3,9 +3,12 @@
 #include "TranscribeModelManager.h"
 
 #include <QFile>
+#include <QHostAddress>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -13,6 +16,12 @@ using namespace Qt::StringLiterals;
 
 class TranscribeModelManagerTest : public QObject {
     Q_OBJECT
+
+#ifdef TATTLE_HAS_TINYASR
+    static constexpr int expectedModelCount = 12;
+#else
+    static constexpr int expectedModelCount = 9;
+#endif
 
 private slots:
     void initTestCase() {
@@ -56,15 +65,20 @@ private slots:
     }
     void testPresetsCountAndMetadata() {
         TranscribeModelManager manager;
-        QCOMPARE(manager.modelCount(), 9);
-        QCOMPARE(manager.models().size(), 9);
+        QCOMPARE(manager.modelCount(), expectedModelCount);
 
         for (const auto& item : manager.models()) {
             QVERIFY(!item.id.isEmpty());
             QVERIFY(!item.name.isEmpty());
             QVERIFY(!item.fileName.isEmpty());
-            QVERIFY(item.fileName.endsWith(u".gguf"_s));
-            QVERIFY(item.downloadUrl.startsWith(u"https://huggingface.co/"_s));
+            if (item.id.startsWith(u"tinyasr-"_s)) {
+                QVERIFY(item.fileName.endsWith(u".tzf.gz"_s));
+                QVERIFY(item.downloadUrl.startsWith(u"https://raw.githubusercontent.com/dkaraush/tinyasr/"_s));
+                QCOMPARE(item.sha256.size(), 32);
+            } else {
+                QVERIFY(item.fileName.endsWith(u".gguf"_s));
+                QVERIFY(item.downloadUrl.startsWith(u"https://huggingface.co/"_s));
+            }
             QVERIFY(item.sizeBytes > 0);
             QVERIFY(!item.sizeFormatted.isEmpty());
             QVERIFY(!item.memoryFormatted.isEmpty());
@@ -102,6 +116,54 @@ private slots:
         QCOMPARE(ModelDownloader::formatBytes(1024), u"1.0 KiB"_s);
         QCOMPARE(ModelDownloader::formatBytes(1024 * 1024), u"1.0 MiB"_s);
         QCOMPARE(ModelDownloader::formatBytes(1024LL * 1024LL * 1024LL), u"1.00 GiB"_s);
+    }
+
+    void testDownloadVerifiesContentBeforeReplacingModel_data() {
+        QTest::addColumn<QByteArray>("response");
+        QTest::addColumn<QByteArray>("digest");
+        QTest::addColumn<bool>("success");
+        QTest::addColumn<QByteArray>("installed");
+        const auto hash = QByteArray::fromHex("2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+        QTest::newRow("matching digest") << QByteArray("hello") << hash << true << QByteArray("hello");
+        QTest::newRow("same size with wrong digest")
+            << QByteArray("jello") << hash << false << QByteArray("previous model");
+        QTest::newRow("GGUF header without digest") << QByteArray("GGUF0") << QByteArray() << true << QByteArray("GGUF0");
+    }
+
+    void testDownloadVerifiesContentBeforeReplacingModel() {
+        QFETCH(QByteArray, response);
+        QFETCH(QByteArray, digest);
+        QFETCH(bool, success);
+        QFETCH(QByteArray, installed);
+
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString destination = directory.filePath(digest.isEmpty() ? u"model.gguf"_s : u"model.tzf.gz"_s);
+        {
+            QFile previous(destination);
+            QVERIFY(previous.open(QIODevice::WriteOnly));
+            QCOMPARE(previous.write("previous model"), 14);
+        }
+
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&]() {
+            auto* socket = server.nextPendingConnection();
+            socket->write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n" + response);
+            socket->disconnectFromHost();
+        });
+
+        ModelDownloader downloader;
+        QSignalSpy finished(&downloader, &ModelDownloader::downloadFinished);
+        QVERIFY(downloader.startDownload(u"test-model"_s, u"Test model"_s,
+                                         u"http://127.0.0.1:%1/model"_s.arg(server.serverPort()), destination, 5,
+                                         digest));
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.first().at(1).toBool(), success);
+        QFile file(destination);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), installed);
+        QVERIFY(!QFile::exists(destination + u".part"_s));
     }
 
     void testCustomDirectoryAndScanning() {
@@ -218,7 +280,7 @@ private slots:
 
     void testQAbstractListModelInterface() {
         TranscribeModelManager manager;
-        QCOMPARE(manager.rowCount(), 9);
+        QCOMPARE(manager.rowCount(), expectedModelCount);
 
         const QModelIndex firstIndex = manager.index(0);
         QVERIFY(firstIndex.isValid());

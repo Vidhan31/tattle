@@ -4,6 +4,10 @@
 
 #include "WavDecoder.h"
 
+#ifdef TATTLE_HAS_TINYASR
+#include "TinyAsrModel.h"
+#endif
+
 #include <QFile>
 #include <QFileInfo>
 #include <QThread>
@@ -23,6 +27,9 @@ TranscribeWorker::~TranscribeWorker() {
 }
 
 void TranscribeWorker::cleanupContext() {
+#ifdef TATTLE_HAS_TINYASR
+    m_tinyAsr.reset();
+#endif
     if (m_session) {
         transcribe_session_free(m_session);
         m_session = nullptr;
@@ -53,6 +60,22 @@ void TranscribeWorker::loadModel(uint64_t loadRequestId, const QString& modelPat
         emit modelLoaded(loadRequestId, modelPath, false, tr("Model file not found at %1").arg(modelPath), QString());
         return;
     }
+
+#ifdef TATTLE_HAS_TINYASR
+    if (modelPath.endsWith(u".tzf.gz"_s)) {
+        auto model = std::make_unique<TinyAsrModel>();
+        QString error;
+        if (!model->load(modelPath, error) || isLoadAborted(loadRequestId)) {
+            emit modelLoaded(loadRequestId, modelPath, false,
+                             isLoadAborted(loadRequestId) ? tr("Model loading cancelled") : error, QString());
+            return;
+        }
+        m_tinyAsr = std::move(model);
+        m_activeDevice = u"CPU"_s;
+        emit modelLoaded(loadRequestId, modelPath, true, QString(), m_activeDevice);
+        return;
+    }
+#endif
 
     qCDebug(lcSpeech) << "TranscribeWorker: Initializing transcribe context from" << modelPath
                       << "(requested GPU:" << useGpu << ", loadRequestId:" << loadRequestId << ")";
@@ -180,10 +203,7 @@ bool TranscribeWorker::isAborted(uint64_t requestId) const {
     }
     const uint64_t effectiveRequestId =
         (requestId != 0) ? requestId : m_runningRequestId.load(std::memory_order_acquire);
-    if (effectiveRequestId > 0 && effectiveRequestId <= m_cancelledRequestId.load(std::memory_order_acquire)) {
-        return true;
-    }
-    return false;
+    return effectiveRequestId > 0 && effectiveRequestId <= m_cancelledRequestId.load(std::memory_order_acquire);
 }
 
 bool TranscribeWorker::isLoadAborted(uint64_t loadRequestId) const {
@@ -205,7 +225,8 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
     struct RunningGuard {
         std::atomic<uint64_t>& var;
         ~RunningGuard() { var.store(0, std::memory_order_release); }
-    } guard {m_runningRequestId};
+    };
+    const RunningGuard guard {m_runningRequestId};
 
     if (requestId > 0 && requestId <= m_cancelledRequestId.load(std::memory_order_acquire)) {
         qCDebug(lcSpeech) << "TranscribeWorker: Transcription request" << requestId << "cancelled prior to processing";
@@ -217,7 +238,11 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
         return;
     }
 
-    if (!m_model || !m_session) {
+    bool modelReady = m_session != nullptr;
+#ifdef TATTLE_HAS_TINYASR
+    modelReady = modelReady || m_tinyAsr != nullptr;
+#endif
+    if (!modelReady) {
         qCWarning(lcSpeech) << "TranscribeWorker: Transcribe called but model or session is not initialized";
         emit transcriptionFailed(requestId, tr("Offline speech model is not loaded"));
         return;
@@ -235,7 +260,26 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
         return;
     }
 
-    const int64_t audioDurationMs = static_cast<int64_t>((pcmf32.size() * 1000ULL) / 16000ULL);
+#ifdef TATTLE_HAS_TINYASR
+    if (m_tinyAsr) {
+        const auto cancelled = [this, requestId]() { return isAborted(requestId); };
+        QString detectedLanguage;
+        QString error;
+        const QString text = m_tinyAsr->transcribe(pcmf32, language, prompt, cancelled, detectedLanguage, error);
+        if (cancelled()) {
+            return;
+        }
+        if (!error.isEmpty()) {
+            emit transcriptionFailed(requestId, error);
+        } else {
+            emit transcriptionFinishedWithLanguage(requestId, text, detectedLanguage);
+            emit transcriptionFinished(requestId, text);
+        }
+        return;
+    }
+#endif
+
+    const auto audioDurationMs = static_cast<int64_t>((pcmf32.size() * 1000ULL) / 16000ULL);
     if (m_maxAudioMs > 0 && audioDurationMs > m_maxAudioMs) {
         qCWarning(lcSpeech) << "TranscribeWorker: Input audio duration" << audioDurationMs << "ms exceeds model limit"
                             << m_maxAudioMs << "ms";

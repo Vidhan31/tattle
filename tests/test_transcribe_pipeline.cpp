@@ -217,6 +217,24 @@ private slots:
         }
     }
 
+#ifdef TATTLE_HAS_TINYASR
+    void testCorruptTinyAsrModelReportsLoadError() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QFile model(directory.filePath(u"broken.tzf.gz"_s));
+        QVERIFY(model.open(QIODevice::WriteOnly));
+        QCOMPARE(model.write("not a gzip file"), 15);
+        model.close();
+
+        TranscribeWorker worker;
+        QSignalSpy loaded(&worker, &TranscribeWorker::modelLoaded);
+        worker.loadModel(1, model.fileName());
+        QCOMPARE(loaded.count(), 1);
+        QVERIFY(!loaded.first().at(2).toBool());
+        QVERIFY(loaded.first().at(3).toString().contains(u"TinyASR"_s));
+    }
+#endif
+
     void testStaleModelLoadHandling() {
         TranscribeSttClient client;
 

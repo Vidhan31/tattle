@@ -51,7 +51,46 @@ Item {
                                                                                      "moonshine-") : 0
             readonly property int parakeetTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix(
                                                                                     "parakeet-") : 0
+            readonly property int tinyAsrTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix(
+                                                                                   "tinyasr-") : 0
             readonly property int allTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix("") : 0
+
+            readonly property var tinyAsrIndicLanguages: [
+                {
+                    name: qsTr("Auto-detect"),
+                    code: "auto"
+                },
+                {
+                    name: qsTr("Hindi"),
+                    code: "hi"
+                },
+                {
+                    name: qsTr("Marathi"),
+                    code: "mr"
+                },
+                {
+                    name: qsTr("Urdu"),
+                    code: "ur"
+                }
+            ]
+            readonly property var tinyAsrEuropeanLanguages: [
+                {
+                    name: qsTr("Auto-detect"),
+                    code: "auto"
+                },
+                {
+                    name: qsTr("English"),
+                    code: "en"
+                },
+                {
+                    name: qsTr("Russian"),
+                    code: "ru"
+                },
+                {
+                    name: qsTr("Ukrainian"),
+                    code: "uk"
+                }
+            ]
 
             property string selectedFamily: {
                 const downloading = ModelCatalog.downloadingModelId;
@@ -62,12 +101,16 @@ Item {
                     return "moonshine";
                     if (downloading.startsWith("parakeet-"))
                     return "parakeet";
+                    if (downloading.startsWith("tinyasr-"))
+                    return "tinyasr";
                 }
                 const active = DaemonClient.modelFileName;
                 if (active.includes("moonshine"))
                 return "moonshine";
                 if (active.includes("parakeet"))
                 return "parakeet";
+                if (active.startsWith("tinyasr-"))
+                return "tinyasr";
                 return "whisper";
             }
 
@@ -107,7 +150,7 @@ Item {
                 }
             }
 
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 spacing: Theme.spacingSm
 
@@ -139,16 +182,22 @@ Item {
                 }
 
                 StyledButton {
+                    text: qsTr("TinyASR (%1)").arg(libraryCard.tinyAsrTotal)
+                    size: "small"
+                    visible: libraryCard.tinyAsrTotal > 0
+                    variant: libraryCard.selectedFamily === "tinyasr" ? "primary" : "secondary"
+                    onClicked: {
+                        libraryCard.selectedFamily = "tinyasr";
+                    }
+                }
+
+                StyledButton {
                     text: qsTr("All (%1)").arg(libraryCard.allTotal)
                     size: "small"
                     variant: libraryCard.selectedFamily === "all" ? "primary" : "secondary"
                     onClicked: {
                         libraryCard.selectedFamily = "all";
                     }
-                }
-
-                Item {
-                    Layout.fillWidth: true
                 }
             }
 
@@ -184,6 +233,8 @@ Item {
                         required property string speedFormatted
                         required property string installedSizeFormatted
                         required property bool canDelete
+
+                        readonly property bool tinyAsr: modelId.startsWith("tinyasr-")
 
                         readonly property bool inFamily: {
                             if (libraryCard.selectedFamily === "all") {
@@ -241,6 +292,7 @@ Item {
                                 }
 
                                 Rectangle {
+                                    visible: !modelCard.tinyAsr
                                     implicitHeight: 18
                                     implicitWidth: langLabel.implicitWidth + 8
                                     radius: Theme.radiusXs
@@ -274,6 +326,32 @@ Item {
                                 colorRole: "secondary"
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
+                            }
+
+                            Loader {
+                                Layout.fillWidth: true
+                                active: modelCard.isSelected && modelCard.tinyAsr && modelCard.modelId !== "tinyasr-bn"
+                                visible: active
+
+                                sourceComponent: PreferenceRow {
+                                    title: qsTr("Spoken Language")
+                                    layoutVertical: true
+
+                                    StyledComboBox {
+                                        id: languagePicker
+                                        Layout.fillWidth: true
+                                        enabled: !DaemonClient.isBusy
+                                        textRole: "name"
+                                        valueRole: "code"
+                                        model: modelCard.modelId === "tinyasr-hi-mr-ur"
+                                               ? libraryCard.tinyAsrIndicLanguages :
+                                                 libraryCard.tinyAsrEuropeanLanguages
+                                        currentIndex: Math.max(0, indexOfValue(AppSettings.tinyAsrLanguage))
+                                        onActivated: index => {
+                                            AppSettings.tinyAsrLanguage = languagePicker.valueAt(index);
+                                        }
+                                    }
+                                }
                             }
 
                             Item {

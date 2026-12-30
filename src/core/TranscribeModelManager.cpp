@@ -197,6 +197,37 @@ void TranscribeModelManager::initPresets() {
             .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}}};
+
+#ifdef TATTLE_HAS_TINYASR
+    const QString baseUrl = u"https://raw.githubusercontent.com/dkaraush/tinyasr/"_s +
+                            QStringLiteral(TATTLE_TINYASR_REVISION) + u"/models/"_s;
+    const auto addTinyAsr = [this, &baseUrl](const QString& pack, const QString& name, qint64 bytes,
+                                             const QByteArray& sha256, const QString& description) {
+        const QString fileName = pack + u".tzf.gz"_s;
+        m_models.append(TranscribeModelItem {
+            .id = u"tinyasr-"_s + pack,
+            .name = name,
+            .fileName = u"tinyasr-"_s + fileName,
+            .downloadUrl = baseUrl + fileName,
+            .sizeBytes = bytes,
+            .sizeFormatted = formatBytes(bytes),
+            .memoryFormatted = tr("~120 MB RAM"),
+            .description = description,
+            .sha256 = QByteArray::fromHex(sha256),
+            .installedSizeFormatted = {},
+            .speedFormatted = {},
+        });
+    };
+    addTinyAsr(u"en-ru-uk"_s, tr("TinyASR (English, Russian, Ukrainian)"), 33400935,
+               QByteArrayLiteral("5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"),
+               tr("Compact CPU model. Detects English, Russian, or Ukrainian once per recording."));
+    addTinyAsr(u"hi-mr-ur"_s, tr("TinyASR (Hindi, Marathi, Urdu)"), 31845599,
+               QByteArrayLiteral("5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840"),
+               tr("Compact CPU model. Detects Hindi, Marathi, or Urdu once per recording."));
+    addTinyAsr(u"bn"_s, tr("TinyASR (Bengali)"), 35834382,
+               QByteArrayLiteral("acf676cdf33b97072f83224a5af7af105f1a4d86d7e448b6a4afc5d387cba791"),
+               tr("Compact CPU model for Bengali dictation."));
+#endif
 }
 
 void TranscribeModelManager::setupDownloaderConnections() {
@@ -533,8 +564,8 @@ bool TranscribeModelManager::startDownload(const QString& modelId) {
     }
 
     const QString destinationPath = getModelPath(modelId);
-    const bool started =
-        m_downloader->startDownload(modelId, item->name, item->downloadUrl, destinationPath, item->sizeBytes);
+    const bool started = m_downloader->startDownload(modelId, item->name, item->downloadUrl, destinationPath,
+                                                     item->sizeBytes, item->sha256);
     if (started) {
         const int idx = findModelIndex(modelId);
         if (idx >= 0 && idx < m_models.size()) {

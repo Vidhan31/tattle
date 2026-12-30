@@ -121,6 +121,22 @@ target_link_libraries(tattle_core
         tattle::compiler_flags
 )
 
+if(ENABLE_TINYASR)
+    target_sources(tattle_core PRIVATE TinyAsrModel.cpp TinyAsrModel.h)
+    target_link_libraries(tattle_core PRIVATE tinyasr_native ZLIB::ZLIB)
+    target_compile_definitions(tattle_core
+        PUBLIC TATTLE_HAS_TINYASR=1
+        PRIVATE TATTLE_TINYASR_REVISION="${TINYASR_REVISION}"
+    )
+    qt_add_resources(tattle_core "tattle_tinyasr_assets"
+        PREFIX "/tinyasr"
+        BASE "${TINYASR_ASSET_DIR}"
+        FILES
+            "${TINYASR_ASSET_DIR}/silero_vad.onnx"
+            "${TINYASR_ASSET_DIR}/tinylid.bin"
+    )
+endif()
+
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(LIBARCHIVE QUIET IMPORTED_TARGET libarchive)

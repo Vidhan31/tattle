@@ -56,11 +56,15 @@ option(ENABLE_QT_DEPLOYMENT "Enable Qt deployment script generation for standalo
 option(BUILD_KEYINJECTORD "Build keyinjectord helper daemon" ON)
 option(ENABLE_CPACK_DEB "Configure CPack for Debian (.deb) package generation" OFF)
 option(ENABLE_VULKAN "Enable Vulkan GPU acceleration for transcribe.cpp" OFF)
+option(ENABLE_TINYASR "Build the optional TinyASR offline speech backend" OFF)
 set(ENABLE_LOCAL_CLEANUP "AUTO" CACHE STRING "Enable ONNX Runtime backend for local transcript cleanup (AUTO, ON, OFF)")
 set_property(CACHE ENABLE_LOCAL_CLEANUP PROPERTY STRINGS "AUTO" "ON" "OFF")
 
 include(cmake/CompilerFlags.cmake)
 include(FetchContent)
+if(ENABLE_TINYASR)
+    include(cmake/TinyAsr.cmake)
+endif()
 
 if(ENABLE_VULKAN)
     find_package(Vulkan QUIET COMPONENTS glslc)
@@ -244,6 +248,11 @@ add_custom_target(check-aot
 )
 
 include(GNUInstallDirs)
+if(ENABLE_TINYASR)
+    install(FILES "${tinyasr_SOURCE_DIR}/LICENSE"
+        DESTINATION "${CMAKE_INSTALL_DOCDIR}/licenses" RENAME tinyasr.txt)
+    install(FILES assets/licenses/silero-vad.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}/licenses")
+endif()
 
 install(TARGETS tattle
     DESTINATION ${CMAKE_INSTALL_BINDIR}

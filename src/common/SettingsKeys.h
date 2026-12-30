@@ -11,6 +11,7 @@ inline constexpr QStringView kSpeechAutoSwitchOffline = u"Speech/AutoSwitchOffli
 inline constexpr QStringView kSpeechCleanupMode = u"Speech/CleanupMode";
 
 inline constexpr QStringView kTranscribeSelectedModel = u"Transcribe/SelectedModel";
+inline constexpr QStringView kTinyAsrLanguage = u"Transcribe/TinyAsrLanguage";
 
 inline constexpr QStringView kCloudActiveProvider = u"Cloud/ActiveProvider";
 

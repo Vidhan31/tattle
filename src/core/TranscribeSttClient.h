@@ -94,6 +94,7 @@ private:
     QString m_computeDevice;
     QString m_lastError;
     QString m_dispatchedModelId;
+    QString m_dispatchedLanguage;
     bool m_dispatchedEnglishOnly = false;
     TranscriptionResult m_lastResult;
 };

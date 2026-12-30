@@ -2,6 +2,7 @@
 
 #include "LoggingCategories.h"
 
+#include "common/SettingsKeys.h"
 #include "TranscribeModelManager.h"
 #include "TranscribeWorker.h"
 
@@ -9,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSettings>
 #include <QStandardPaths>
 
 using namespace Qt::StringLiterals;
@@ -291,6 +293,7 @@ void TranscribeSttClient::transcribe(const QByteArray& wavData) {
     const uint64_t reqId = m_nextRequestId++;
     m_activeRequestId = reqId;
     m_dispatchedModelId.clear();
+    m_dispatchedLanguage.clear();
     m_dispatchedEnglishOnly = false;
     if (m_modelManager) {
         const QString selId = m_modelManager->selectedModelId();
@@ -299,6 +302,12 @@ void TranscribeSttClient::transcribe(const QByteArray& wavData) {
             m_dispatchedEnglishOnly = item->englishOnly;
         }
     }
+#ifdef TATTLE_HAS_TINYASR
+    if (m_loadedModelPath.endsWith(u".tzf.gz"_s)) {
+        m_dispatchedLanguage = TranscriptionResult::normalizeLanguageTag(
+            QSettings().value(SettingsKeys::kTinyAsrLanguage.toString()).toString());
+    }
+#endif
     setBusy(true);
     setLastError({});
 
@@ -306,7 +315,7 @@ void TranscribeSttClient::transcribe(const QByteArray& wavData) {
         m_worker->resetAbort();
     }
 
-    emit requestTranscribe(reqId, wavData, QString(), QString());
+    emit requestTranscribe(reqId, wavData, m_dispatchedLanguage, QString());
 }
 
 void TranscribeSttClient::cancel() {
@@ -396,7 +405,8 @@ void TranscribeSttClient::onWorkerTranscriptionFinished(uint64_t requestId, cons
     const QString normDetected = TranscriptionResult::normalizeLanguageTag(detectedLanguage);
     if (!normDetected.isEmpty()) {
         meta.language = normDetected;
-        meta.languageSource = TranscriptionResult::LanguageSource::Detected;
+        meta.languageSource = normDetected == m_dispatchedLanguage ? TranscriptionResult::LanguageSource::UserSelected
+                                                                   : TranscriptionResult::LanguageSource::Detected;
     } else if (m_dispatchedEnglishOnly) {
         meta.language = u"en"_s;
         meta.languageSource = TranscriptionResult::LanguageSource::ModelEnglishOnly;

@@ -108,6 +108,12 @@ AppSettings::AppSettings(QObject* parent)
                     m_sarvamLanguage = val;
                     emit sarvamLanguageChanged();
                 }
+            } else if (key == SettingsKeys::kTinyAsrLanguage) {
+                const QString val = value.toString();
+                if (m_tinyAsrLanguage != val) {
+                    m_tinyAsrLanguage = val;
+                    emit tinyAsrLanguageChanged();
+                }
             } else if (key == SettingsKeys::kSarvamMode) {
                 const QString val = value.toString();
                 if (m_sarvamMode != val) {
@@ -261,6 +267,7 @@ void AppSettings::loadPersistedValues() {
 
     m_sarvamModel = getVal(SettingsKeys::kSarvamModel, QString()).toString().trimmed();
     m_sarvamLanguage = getVal(SettingsKeys::kSarvamLanguage, kDefaultSarvamLanguage).toString();
+    m_tinyAsrLanguage = getVal(SettingsKeys::kTinyAsrLanguage, u"auto"_s).toString();
     m_sarvamMode = getVal(SettingsKeys::kSarvamMode, kDefaultSarvamMode).toString();
     if (m_sarvamMode != u"transcribe"_s && m_sarvamMode != u"codemix"_s && m_sarvamMode != u"translit"_s &&
         m_sarvamMode != u"verbatim"_s) {
@@ -489,6 +496,19 @@ void AppSettings::setSarvamLanguage(const QString& language) {
     m_sarvamLanguage = trimmed;
     persistValue(SettingsKeys::kSarvamLanguage.toString(), trimmed);
     emit sarvamLanguageChanged();
+}
+
+QString AppSettings::tinyAsrLanguage() const {
+    return m_tinyAsrLanguage;
+}
+
+void AppSettings::setTinyAsrLanguage(const QString& language) {
+    if (m_tinyAsrLanguage == language) {
+        return;
+    }
+    m_tinyAsrLanguage = language;
+    persistValue(SettingsKeys::kTinyAsrLanguage.toString(), language);
+    emit tinyAsrLanguageChanged();
 }
 
 QString AppSettings::sarvamMode() const {

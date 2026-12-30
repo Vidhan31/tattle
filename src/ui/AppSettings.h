@@ -34,6 +34,7 @@ class AppSettings : public QObject {
     Q_PROPERTY(QString sarvamApiKey READ sarvamApiKey WRITE setSarvamApiKey NOTIFY sarvamApiKeyChanged FINAL)
     Q_PROPERTY(QString sarvamModel READ sarvamModel WRITE setSarvamModel NOTIFY sarvamModelChanged FINAL)
     Q_PROPERTY(QString sarvamLanguage READ sarvamLanguage WRITE setSarvamLanguage NOTIFY sarvamLanguageChanged FINAL)
+    Q_PROPERTY(QString tinyAsrLanguage READ tinyAsrLanguage WRITE setTinyAsrLanguage NOTIFY tinyAsrLanguageChanged FINAL)
     Q_PROPERTY(QString sarvamMode READ sarvamMode WRITE setSarvamMode NOTIFY sarvamModeChanged FINAL)
     Q_PROPERTY(QString sarvamStylePreset READ sarvamStylePreset WRITE setSarvamStylePreset NOTIFY sarvamStylePresetChanged FINAL)
     Q_PROPERTY(QString sarvamStyleRules READ sarvamStyleRules WRITE setSarvamStyleRules NOTIFY sarvamStyleRulesChanged FINAL)
@@ -90,6 +91,8 @@ public:
     void setSarvamModel(const QString& model);
     [[nodiscard]] QString sarvamLanguage() const;
     void setSarvamLanguage(const QString& language);
+    [[nodiscard]] QString tinyAsrLanguage() const;
+    void setTinyAsrLanguage(const QString& language);
     [[nodiscard]] QString sarvamMode() const;
     void setSarvamMode(const QString& mode);
     [[nodiscard]] QString sarvamStylePreset() const;
@@ -145,6 +148,7 @@ signals:
     void sarvamApiKeyChanged();
     void sarvamModelChanged();
     void sarvamLanguageChanged();
+    void tinyAsrLanguageChanged();
     void sarvamModeChanged();
     void sarvamStylePresetChanged();
     void sarvamStyleRulesChanged();
@@ -192,6 +196,7 @@ private:
     QString m_metaMusaKeywords;
     QString m_sarvamModel;
     QString m_sarvamLanguage;
+    QString m_tinyAsrLanguage;
     QString m_sarvamMode;
     QString m_sarvamStylePreset;
     QString m_sarvamStyleRules;

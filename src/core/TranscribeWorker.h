@@ -6,6 +6,10 @@
 
 #include <atomic>
 #include <cstdint>
+#ifdef TATTLE_HAS_TINYASR
+#include <memory>
+class TinyAsrModel;
+#endif
 
 struct transcribe_model;
 struct transcribe_session;
@@ -39,6 +43,9 @@ signals:
 private:
     void cleanupContext();
 
+#ifdef TATTLE_HAS_TINYASR
+    std::unique_ptr<TinyAsrModel> m_tinyAsr;
+#endif
     transcribe_model* m_model = nullptr;
     transcribe_session* m_session = nullptr;
     std::atomic<bool> m_abortRequested {false};

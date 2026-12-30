@@ -2,6 +2,7 @@
 
 #include "LoggingCategories.h"
 
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QHttpHeaders>
@@ -9,7 +10,7 @@
 #include <QNetworkRequest>
 #include <QUrl>
 
-#include <cstring>
+#include <cstdio>
 
 using namespace Qt::StringLiterals;
 
@@ -21,7 +22,8 @@ ModelDownloader::~ModelDownloader() {
 }
 
 bool ModelDownloader::startDownload(const QString& modelId, const QString& modelName, const QString& downloadUrl,
-                                    const QString& destinationPath, qint64 expectedSizeBytes) {
+                                    const QString& destinationPath, qint64 expectedSizeBytes,
+                                    const QByteArray& expectedSha256) {
     if (isDownloadingAny()) {
         setLastError(tr("Another model download is currently in progress."));
         return false;
@@ -33,6 +35,7 @@ bool ModelDownloader::startDownload(const QString& modelId, const QString& model
     m_destinationPath = destinationPath;
     m_partFilePath = destinationPath + u".part"_s;
     m_expectedSizeBytes = expectedSizeBytes;
+    m_expectedSha256 = expectedSha256;
     m_downloadAbortReason.clear();
     m_currentProgress = 0.0;
     m_currentBytesReceived = 0;
@@ -228,7 +231,7 @@ void ModelDownloader::onDownloadFinished() {
     if (m_partFile) {
         m_partFile->flush();
         m_partFile->close();
-        m_partFile.reset();
+        m_partFile = nullptr;
     }
 
     bool success = false;
@@ -257,29 +260,26 @@ void ModelDownloader::onDownloadFinished() {
                 if (!verifyFile.open(QIODevice::ReadOnly)) {
                     failureMessage =
                         tr("Failed to open downloaded file for validation: %1").arg(verifyFile.errorString());
+                } else if (!m_expectedSha256.isEmpty()) {
+                    QCryptographicHash hash(QCryptographicHash::Sha256);
+                    if (!hash.addData(&verifyFile) || hash.result() != m_expectedSha256) {
+                        failureMessage = tr("Download integrity check failed for %1: SHA-256 mismatch.").arg(modelName);
+                    }
                 } else {
                     const QByteArray header = verifyFile.read(4);
-                    verifyFile.close();
-
-                    constexpr quint32 kGgufMagic = 0x46554747; // "GGUF" in little-endian
-                    constexpr quint32 kGgmlMagic = 0x67676d6c; // "ggml" in little-endian
-                    quint32 magicVal = 0;
-                    if (header.size() == 4) {
-                        std::memcpy(&magicVal, header.constData(), 4);
-                    }
-
-                    if (magicVal != kGgufMagic && magicVal != kGgmlMagic) {
+                    if (header != "GGUF" && header != "lmgg") {
                         failureMessage =
                             tr("Download integrity check failed for %1: invalid model format (expected GGUF).")
                                 .arg(modelName);
-                    } else {
-                        QFile::remove(finalPath);
-                        if (QFile::rename(partPath, finalPath)) {
-                            success = true;
-                        } else {
-                            failureMessage =
-                                tr("Failed to rename temporary download to destination: %1").arg(finalPath);
-                        }
+                    }
+                }
+                verifyFile.close();
+                if (failureMessage.isEmpty()) {
+                    // The temporary file is next to the destination, so an existing model can be replaced atomically.
+                    success = std::rename(QFile::encodeName(partPath).constData(),
+                                          QFile::encodeName(finalPath).constData()) == 0;
+                    if (!success) {
+                        failureMessage = tr("Failed to move temporary download to destination: %1").arg(finalPath);
                     }
                 }
             }
@@ -319,7 +319,7 @@ void ModelDownloader::cleanupActiveDownload(bool removePartFile) {
 
     if (m_partFile) {
         m_partFile->close();
-        m_partFile.reset();
+        m_partFile = nullptr;
     }
 
     if (removePartFile && !m_partFilePath.isEmpty()) {
@@ -331,6 +331,7 @@ void ModelDownloader::cleanupActiveDownload(bool removePartFile) {
     m_destinationPath.clear();
     m_partFilePath.clear();
     m_expectedSizeBytes = 0;
+    m_expectedSha256.clear();
     m_downloadAbortReason.clear();
     m_currentProgress = 0.0;
     m_currentBytesReceived = 0;

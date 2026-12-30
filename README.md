@@ -247,6 +247,7 @@ Build notes:
 - If Qt is outside default paths, pass `-DCMAKE_PREFIX_PATH="$QT_DIR"` to cmake.
 - Target flags: append `--target tattle` or `--target keyinjectord` to build a single module.
 - GPU acceleration: pass `-DENABLE_VULKAN=ON` during configure.
+- Build the optional TinyASR CPU backend by passing `-DENABLE_TINYASR=ON` during configure. This requires a recent stable Rust toolchain with Cargo, Git, gzip, and the zlib development headers. In **Offline Transcription**, use the **TinyASR** tab to download and select a pack. Set **Spoken Language** to choose one language per recording or let TinyASR detect it.
 - Other presets: `linux-qt6-release` / `build-release`, `linux-qt6-relwithdebinfo` / `build-relwithdebinfo`.
 - Offline or air-gapped builds: clone transcribe.cpp (commit `275cd50`) and miniaudio (commit `877ea4a`) and pass `-DFETCHCONTENT_SOURCE_DIR_TRANSCRIBE=/path/to/transcribe -DFETCHCONTENT_SOURCE_DIR_MINIAUDIO=/path/to/miniaudio -DFETCHCONTENT_FULLY_DISCONNECTED=ON`.
 - Format and lint check: `pre-commit run --all-files`.
