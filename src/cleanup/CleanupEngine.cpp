@@ -145,7 +145,7 @@ void OnnxCleanupEngine::unload() {
     m_foldedMatmuls = 0;
 }
 
-bool OnnxCleanupEngine::load(const std::string& bundleDir, std::string& error, NormalizeNfcFn nfcNormalizer,
+bool OnnxCleanupEngine::load(const std::string& bundleDir, std::string& error, const NormalizeNfcFn& nfcNormalizer,
                              int intraOpThreads) {
     unload();
 #ifndef TATTLE_HAS_ONNXRUNTIME
@@ -169,7 +169,7 @@ bool OnnxCleanupEngine::load(const std::string& bundleDir, std::string& error, N
     }
 
     CleanupBpe tok;
-    if (!CleanupBpe::fromJson(tokenizerJson, tok, error, std::move(nfcNormalizer))) {
+    if (!CleanupBpe::fromJson(tokenizerJson, tok, error, nfcNormalizer)) {
         return false;
     }
 

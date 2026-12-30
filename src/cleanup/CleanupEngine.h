@@ -71,7 +71,7 @@ public:
 
     static bool isBackendCompiled() noexcept;
 
-    bool load(const std::string& bundleDir, std::string& error, NormalizeNfcFn nfcNormalizer = {},
+    bool load(const std::string& bundleDir, std::string& error, const NormalizeNfcFn& nfcNormalizer = {},
               int intraOpThreads = 4);
     void unload() override;
 
