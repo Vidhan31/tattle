@@ -99,9 +99,9 @@ RUN git clone https://github.com/frankosterfeld/qtkeychain.git /tmp/qtkeychain-s
     rm -rf /tmp/qtkeychain-src /tmp/qtkeychain-build
 
 # Pre-clone transcribe.cpp at pinned commit so CMake does not download it during every build
-# Pinned to v0.4.2 — commit 275cd50d2c4104c204009a197ac091b9687668e5
+# Pinned to v0.6.0
 RUN git clone https://github.com/handy-computer/transcribe.cpp.git /opt/transcribe-src && \
-    git -C /opt/transcribe-src checkout 275cd50d2c4104c204009a197ac091b9687668e5
+    git -C /opt/transcribe-src checkout fcdf11ce393741db1bf7a84c9d3b6d74c6684866
 
 # Install pinned ONNX Runtime Linux x64 release with SHA256 verification
 ARG ONNXRUNTIME_VERSION=1.32.0

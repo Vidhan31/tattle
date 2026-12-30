@@ -93,8 +93,7 @@ set(GGML_CCACHE ON CACHE BOOL "ggml: use ccache" FORCE)
 FetchContent_Declare(
     transcribe
     GIT_REPOSITORY https://github.com/handy-computer/transcribe.cpp.git
-    GIT_TAG        275cd50d2c4104c204009a197ac091b9687668e5 # v0.4.2
-    GIT_SHALLOW    TRUE
+    GIT_TAG        fcdf11ce393741db1bf7a84c9d3b6d74c6684866 # v0.6.0
     EXCLUDE_FROM_ALL
     SYSTEM
 )

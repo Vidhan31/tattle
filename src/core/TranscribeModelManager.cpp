@@ -104,7 +104,7 @@ void TranscribeModelManager::initPresets() {
             .fileName = u"whisper-tiny-Q8_0.gguf"_s,
             .downloadUrl =
                 u"https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/main/whisper-tiny-Q8_0.gguf"_s,
-            .sizeBytes = 45904544,
+            .sizeBytes = 45981088,
             .sizeFormatted = u"~44 MiB"_s,
             .memoryFormatted = u"~120 MB RAM/VRAM"_s,
             .description = tr("Ultra-fast multilingual dictation across 99+ languages."),
@@ -129,7 +129,7 @@ void TranscribeModelManager::initPresets() {
             .fileName = u"whisper-base-Q8_0.gguf"_s,
             .downloadUrl =
                 u"https://huggingface.co/handy-computer/whisper-base-gguf/resolve/main/whisper-base-Q8_0.gguf"_s,
-            .sizeBytes = 84886208,
+            .sizeBytes = 84962880,
             .sizeFormatted = u"~81 MiB"_s,
             .memoryFormatted = u"~220 MB RAM/VRAM"_s,
             .description = tr("Fast multilingual transcription with solid baseline accuracy."),
