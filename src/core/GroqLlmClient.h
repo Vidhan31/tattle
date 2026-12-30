@@ -84,6 +84,7 @@ private:
     QString m_pendingRawText;
     double m_temperature = 0.1;
     bool m_enabled = false;
+    bool m_expectStructuredOutput = false;
 
     static constexpr QStringView kDefaultModel = u"openai/gpt-oss-20b";
 };

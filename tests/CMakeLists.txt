@@ -142,6 +142,11 @@ add_tattle_test(groq_stt_client
     LIBRARIES Qt6::Network
 )
 
+add_tattle_test(groq_llm_client
+    TEST_NAME GroqLlmClientTest
+    LIBRARIES Qt6::Network
+)
+
 add_tattle_test(network_tls
     TEST_NAME NetworkTlsTest
     LIBRARIES Qt6::Network

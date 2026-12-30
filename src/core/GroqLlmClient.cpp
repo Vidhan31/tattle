@@ -314,6 +314,7 @@ void GroqLlmClient::cancel() {
     }
     m_requestRunner.cancel();
     m_pendingRawText.clear();
+    m_expectStructuredOutput = false;
     if (wasBusy) {
         emit busyChanged();
     }
@@ -378,13 +379,52 @@ void GroqLlmClient::sendProcessRequest() {
 
     QJsonObject userMsg;
     userMsg[u"role"_s] = u"user"_s;
-    userMsg[u"content"_s] = m_pendingRawText;
+    userMsg[u"content"_s] = u"<transcript>\n%1\n</transcript>"_s.arg(m_pendingRawText);
     messages.append(userMsg);
 
     rootObj[u"messages"_s] = messages;
     rootObj[u"temperature"_s] = m_temperature;
     rootObj[u"max_completion_tokens"_s] = 2048;
-    rootObj[u"reasoning_format"_s] = u"hidden"_s;
+
+    const bool isGptOss = modelToUse.startsWith(u"openai/gpt-oss"_s);
+    const bool useStructuredOutput = isGptOss && m_activePreset != u"custom"_s;
+    m_expectStructuredOutput = useStructuredOutput;
+
+    if (isGptOss) {
+        // GPT-OSS defaults to medium effort; keep low to curb chat-style overthinking and latency.
+        // include_reasoning and reasoning_format are mutually exclusive on Groq.
+        rootObj[u"include_reasoning"_s] = false;
+        rootObj[u"reasoning_effort"_s] = u"low"_s;
+    } else if (modelToUse.startsWith(u"qwen/"_s)) {
+        rootObj[u"reasoning_format"_s] = u"hidden"_s;
+    }
+
+    if (useStructuredOutput) {
+        QJsonObject cleanedTextProp;
+        cleanedTextProp[u"type"_s] = u"string"_s;
+        cleanedTextProp[u"description"_s] = u"The cleaned transcript text with no conversational commentary."_s;
+
+        QJsonObject properties;
+        properties[u"cleaned_text"_s] = cleanedTextProp;
+
+        QJsonObject schema;
+        schema[u"type"_s] = u"object"_s;
+        schema[u"properties"_s] = properties;
+        schema[u"required"_s] = QJsonArray {u"cleaned_text"_s};
+        schema[u"additionalProperties"_s] = false;
+
+        QJsonObject jsonSchema;
+        jsonSchema[u"name"_s] = u"transcript_cleanup"_s;
+        jsonSchema[u"strict"_s] = true;
+        jsonSchema[u"schema"_s] = schema;
+
+        QJsonObject responseFormat;
+        responseFormat[u"type"_s] = u"json_schema"_s;
+        responseFormat[u"json_schema"_s] = jsonSchema;
+
+        rootObj[u"response_format"_s] = responseFormat;
+    }
+
     rootObj[u"stream"_s] = false;
 
     QNetworkRequest request(QUrl(u"https://api.groq.com/openai/v1/chat/completions"_s));
@@ -450,6 +490,7 @@ void GroqLlmClient::handleProcessResponse(const CloudApiResponse& res) {
         }
         m_requestRunner.reset();
         m_pendingRawText.clear();
+        m_expectStructuredOutput = false;
         setBusy(false);
 
         const QString errorText = res.errorMessage;
@@ -461,11 +502,13 @@ void GroqLlmClient::handleProcessResponse(const CloudApiResponse& res) {
     }
 
     const QString rawFallback = m_pendingRawText;
+    const bool expectStructuredOutput = m_expectStructuredOutput;
     if (m_retryTimer) {
         m_retryTimer->stop();
     }
     m_requestRunner.reset();
     m_pendingRawText.clear();
+    m_expectStructuredOutput = false;
     setBusy(false);
 
     const QJsonArray choices = res.json.value(u"choices"_s).toArray();
@@ -480,6 +523,17 @@ void GroqLlmClient::handleProcessResponse(const CloudApiResponse& res) {
     const QJsonObject choice0 = choices.first().toObject();
     const QJsonObject message = choice0.value(u"message"_s).toObject();
     QString enhancedText = message.value(u"content"_s).toString().trimmed();
+
+    if (expectStructuredOutput) {
+        QJsonParseError parseErr;
+        const QJsonDocument parsed = QJsonDocument::fromJson(enhancedText.toUtf8(), &parseErr);
+        if (parseErr.error == QJsonParseError::NoError && parsed.isObject()) {
+            const QJsonValue cleanedVal = parsed.object().value(u"cleaned_text"_s);
+            if (cleanedVal.isString()) {
+                enhancedText = cleanedVal.toString().trimmed();
+            }
+        }
+    }
 
     if (enhancedText.isEmpty()) {
         qWarning() << "GroqLlmClient: LLM returned empty text content, using fallback";
