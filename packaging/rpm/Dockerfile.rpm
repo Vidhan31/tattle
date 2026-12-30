@@ -27,6 +27,8 @@ RUN dnf update -y && dnf install -y \
     \
     libevdev-devel \
     libcap-devel \
+    libarchive-devel \
+    onnxruntime-devel \
     wayland-devel \
     wayland-protocols-devel \
     wl-clipboard \

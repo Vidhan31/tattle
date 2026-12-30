@@ -30,7 +30,7 @@ if(NOT DEFINED TATTLE_VERSION)
         file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" TATTLE_VERSION_FILE)
         string(STRIP "${TATTLE_VERSION_FILE}" TATTLE_VERSION)
     else()
-        set(TATTLE_VERSION "1.1.0")
+        set(TATTLE_VERSION "1.2.0")
     endif()
 endif()
 
@@ -344,6 +344,16 @@ if(ENABLE_QT_DEPLOYMENT)
             ".*"
     )
     install(SCRIPT ${deploy_script})
+
+    if(ENABLE_CPACK_DEB AND TATTLE_HAS_ONNXRUNTIME AND ONNXRUNTIME_LIBRARY)
+        get_filename_component(_ort_lib_dir "${ONNXRUNTIME_LIBRARY}" DIRECTORY)
+        file(GLOB _ort_runtime_libs "${_ort_lib_dir}/libonnxruntime.so.*")
+        if(_ort_runtime_libs)
+            install(FILES ${_ort_runtime_libs}
+                DESTINATION lib
+            )
+        endif()
+    endif()
 
     if(ENABLE_CPACK_DEB)
         include(packaging/deb/CPackDebConfig.cmake)

@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           tattle
-Version:        %{?version}%{!?version:1.1.0}
+Version:        %{?version}%{!?version:1.2.0}
 Release:        %{?release}%{!?release:1}%{?dist}
 Summary:        Fast and modern speech-to-text desktop application
 
@@ -24,6 +24,8 @@ BuildRequires:  qtkeychain-qt6-devel
 
 BuildRequires:  libevdev-devel
 BuildRequires:  libcap-devel
+BuildRequires:  libarchive-devel
+BuildRequires:  onnxruntime-devel
 BuildRequires:  wayland-devel
 BuildRequires:  wayland-protocols-devel
 BuildRequires:  vulkan-loader-devel
@@ -50,6 +52,7 @@ and seamless desktop integration on Wayland environments (Plasma 6+, GNOME 49+).
 %cmake -G Ninja \
     -DENABLE_QT_DEPLOYMENT=OFF \
     -DENABLE_VULKAN=ON \
+    -DENABLE_LOCAL_CLEANUP=ON \
     -DFETCHCONTENT_SOURCE_DIR_TRANSCRIBE=/opt/transcribe-src \
     -DCMAKE_BUILD_TYPE=Release
 %cmake_build
@@ -78,6 +81,9 @@ QT_QPA_PLATFORM=offscreen %ctest
 %{_datadir}/icons/hicolor/*/apps/tattle.svg
 
 %changelog
+* Thu Dec 31 2026 Vidhan Raut <rautvidhan31@gmail.com> - 1.2.0-1
+- Release v1.2.0
+
 * Sun Nov 22 2026 Vidhan Raut <rautvidhan31@gmail.com> - 1.1.0-1
 - Release v1.1.0
 

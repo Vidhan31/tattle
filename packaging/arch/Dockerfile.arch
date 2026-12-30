@@ -26,6 +26,8 @@ RUN pacman-key --init && \
         qtkeychain-qt6 \
         libevdev \
         libcap \
+        libarchive \
+        onnxruntime-cpu \
         wayland \
         wl-clipboard \
         vulkan-headers \

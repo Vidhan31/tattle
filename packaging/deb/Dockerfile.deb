@@ -44,6 +44,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libdbus-1-dev \
     libasound2-dev \
     libpulse-dev \
+    libarchive-dev \
     wl-clipboard \
     && rm -rf /var/lib/apt/lists/*
 
@@ -102,6 +103,17 @@ RUN git clone https://github.com/frankosterfeld/qtkeychain.git /tmp/qtkeychain-s
 RUN git clone https://github.com/handy-computer/transcribe.cpp.git /opt/transcribe-src && \
     git -C /opt/transcribe-src checkout 275cd50d2c4104c204009a197ac091b9687668e5
 
+# Install pinned ONNX Runtime Linux x64 release with SHA256 verification
+ARG ONNXRUNTIME_VERSION=1.32.0
+ARG ONNXRUNTIME_SHA256=bb169b7e374731730d2ae406fb39de7be4b315f413a9132efe896261c31bb503
+RUN curl -fsSL "https://github.com/microsoft/onnxruntime/releases/download/v${ONNXRUNTIME_VERSION}/onnxruntime-linux-x64-${ONNXRUNTIME_VERSION}.tgz" -o /tmp/onnxruntime.tgz && \
+    echo "${ONNXRUNTIME_SHA256}  /tmp/onnxruntime.tgz" | sha256sum -c - && \
+    mkdir -p /opt/onnxruntime && \
+    tar -xzf /tmp/onnxruntime.tgz -C /opt/onnxruntime --strip-components=1 && \
+    rm /tmp/onnxruntime.tgz && \
+    test -f /opt/onnxruntime/include/onnxruntime_c_api.h && \
+    test -f /opt/onnxruntime/lib/libonnxruntime.so
+
 # Build Tattle application and package Debian package with CPack
 WORKDIR /build
 COPY . /build/src-tree
@@ -121,6 +133,8 @@ RUN cmake -S /build/src-tree -B /build/build -G Ninja \
         -DENABLE_QT_DEPLOYMENT=ON \
         -DENABLE_CPACK_DEB=ON \
         -DENABLE_VULKAN=ON \
+        -DENABLE_LOCAL_CLEANUP=ON \
+        -DONNXRUNTIME_ROOT=/opt/onnxruntime \
         -DFETCHCONTENT_SOURCE_DIR_TRANSCRIBE=/opt/transcribe-src \
         ${APP_VERSION:+-DTATTLE_VERSION=${APP_VERSION}} && \
     cmake --build /build/build && \
@@ -189,13 +203,17 @@ RUN set -eux; \
     echo "--- Checking Qt companion ICU libraries ---"; \
     find /opt/tattle -name "libicui18n.so*" | grep .; \
     \
-    echo "--- Verifying that lib/ contains ONLY Qt6, qtkeychain, and Qt-bundled ICU libraries ---"; \
+    echo "--- Checking bundled ONNX Runtime library ---"; \
+    find /opt/tattle/lib -name "libonnxruntime.so.*" | grep .; \
+    \
+    echo "--- Verifying that lib/ contains ONLY Qt6, qtkeychain, Qt-bundled ICU, and ONNX Runtime libraries ---"; \
     NON_QT_LIBS=$(find /opt/tattle -type f -name "*.so*" \
         ! -path "*/plugins/*" \
         ! -path "*/qml/*" \
         ! -name "libQt6*" \
         ! -name "libqt6keychain*" \
         ! -name "libicu*" \
+        ! -name "libonnxruntime*" \
         ! -name "libq*" || true); \
     if [ -n "${NON_QT_LIBS}" ]; then \
         echo "ERROR: Disallowed non-Qt libraries found in package:"; \
