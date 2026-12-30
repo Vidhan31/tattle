@@ -1,6 +1,7 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(LIBCAP REQUIRED IMPORTED_TARGET libcap)
+pkg_check_modules(LIBARCHIVE QUIET IMPORTED_TARGET libarchive)
 
 set(QT_TEST_LIB_DIRS "")
 foreach(PREFIX_ENTRY IN LISTS CMAKE_PREFIX_PATH)
@@ -293,6 +294,20 @@ add_tattle_test(api_key_store
 
 add_tattle_test(clipboard_manager
     TEST_NAME ClipboardManagerTest
+)
+
+add_tattle_test(cleanup_core
+    TEST_NAME CleanupCoreTest
+    LIBRARIES tattle_cleanup
+)
+
+set(_cleanup_test_libs tattle_cleanup Qt6::Network)
+if(LIBARCHIVE_FOUND)
+    list(APPEND _cleanup_test_libs PkgConfig::LIBARCHIVE)
+endif()
+add_tattle_test(cleanup_integration
+    TEST_NAME CleanupIntegrationTest
+    LIBRARIES ${_cleanup_test_libs}
 )
 
 add_test(NAME WaylandOnlyPackagingTest

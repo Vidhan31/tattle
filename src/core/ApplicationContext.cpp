@@ -12,6 +12,8 @@
 #include "AbstractCloudSttClient.h"
 #include "ApiKeyStore.h"
 #include "AudioFeedbackPlayer.h"
+#include "CleanupModelManager.h"
+#include "CleanupWorker.h"
 #include "CloudSttRouter.h"
 #include "CompositeSttEngine.h"
 #include "GeminiSttClient.h"
@@ -56,6 +58,8 @@ void ApplicationContext::initializeHeadless(bool startServices) {
     m_compositeSttEngine = new CompositeSttEngine(this);
     m_notificationPresenter = new NotificationPresenter(this);
     m_groqLlmClient = new GroqLlmClient(this);
+    m_cleanupModelManager = new CleanupModelManager(this);
+    m_cleanupWorker = new CleanupWorker(this);
     m_audioRecorder = new AudioRecorder(this);
     m_shortcutManager = new GlobalShortcutManager(this);
     m_daemonConnector = new DaemonConnector(this);
@@ -229,10 +233,33 @@ void ApplicationContext::wireSubsystems() {
         m_healthMonitor->setActiveSttClient(m_compositeSttEngine);
     }
 
+    if (m_cleanupModelManager && m_cleanupWorker) {
+        auto syncCleanupWarmState = [this]() {
+            if (!m_cleanupModelManager || !m_cleanupWorker || !m_settingsManager) {
+                return;
+            }
+            const bool wantLocal =
+                (m_settingsManager->speechConfig().cleanupMode == SettingsManager::CleanupMode::Local);
+            if (wantLocal && m_cleanupModelManager->isInstalled()) {
+                m_cleanupWorker->warmUp(m_cleanupModelManager->activeBundlePath());
+            } else if (!wantLocal && m_cleanupWorker->state() != CleanupWorker::State::NotInstalled) {
+                m_cleanupWorker->unload();
+            }
+        };
+        connect(m_cleanupModelManager, &CleanupModelManager::statusChanged, this, syncCleanupWarmState);
+        if (m_settingsManager) {
+            connect(m_settingsManager, &SettingsManager::speechConfigChanged, this,
+                    [syncCleanupWarmState](const SettingsManager::SpeechConfig&) { syncCleanupWarmState(); });
+        }
+        syncCleanupWarmState();
+    }
+
     if (m_modelService) {
         m_modelService->setModelManager(m_transcribeModelManager);
         m_modelService->setTranscribeClient(m_transcribeSttClient);
         m_modelService->setDictationCoordinator(m_dictationCoordinator);
+        m_modelService->setCleanupModelManager(m_cleanupModelManager);
+        m_modelService->setCleanupWorker(m_cleanupWorker);
     }
 
     if (m_systemService) {
@@ -266,6 +293,8 @@ void ApplicationContext::wireSubsystems() {
         m_dictationCoordinator->setAudioRecorder(m_audioRecorder);
         m_dictationCoordinator->setSttEngine(m_compositeSttEngine);
         m_dictationCoordinator->setLlmClient(m_groqLlmClient);
+        m_dictationCoordinator->setCleanupWorker(m_cleanupWorker);
+        m_dictationCoordinator->setCleanupModelManager(m_cleanupModelManager);
         m_dictationCoordinator->setShortcutManager(m_shortcutManager);
         m_dictationCoordinator->setTextInjector(m_textInjector);
         m_dictationCoordinator->setSystemService(m_systemService);
@@ -372,6 +401,14 @@ TranscribeModelManager* ApplicationContext::transcribeModelManager() const noexc
 
 AbstractLlmClient* ApplicationContext::llmClient() const noexcept {
     return m_groqLlmClient;
+}
+
+CleanupModelManager* ApplicationContext::cleanupModelManager() const noexcept {
+    return m_cleanupModelManager;
+}
+
+CleanupWorker* ApplicationContext::cleanupWorker() const noexcept {
+    return m_cleanupWorker;
 }
 
 GroqSttClient* ApplicationContext::groqSttClient() const noexcept {

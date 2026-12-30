@@ -209,6 +209,8 @@ void GroqSttClient::sendTranscribeRequest() {
     const QString modelToUse =
         m_selectedModel.trimmed().isEmpty() ? kDefaultModel.toString() : m_selectedModel.trimmed();
     const QString langToUse = m_language.trimmed();
+    m_dispatchedModel = modelToUse;
+    m_dispatchedLanguage = langToUse;
     const QString promptToUse = m_customPrompt.trimmed();
     const QString filenameToUse = m_lastFilename.isEmpty() ? u"audio.wav"_s : m_lastFilename;
 
@@ -286,4 +288,18 @@ void GroqSttClient::sendTranscribeRequest() {
 bool GroqSttClient::parseTranscript(const CloudApiResponse& res, QString& outText) {
     outText = res.json.value(u"text"_s).toString();
     return !outText.isEmpty();
+}
+
+TranscriptionResult GroqSttClient::buildTranscriptionResult(const QString& text) const {
+    TranscriptionResult r = BaseCloudSttClient::buildTranscriptionResult(text);
+    r.providerId = u"groq"_s;
+    r.modelId = m_dispatchedModel;
+    const QString normLang = TranscriptionResult::normalizeLanguageTag(m_dispatchedLanguage);
+    if (!normLang.isEmpty()) {
+        r.language = normLang;
+        r.languageSource = TranscriptionResult::LanguageSource::UserSelected;
+    } else {
+        r.languageSource = TranscriptionResult::LanguageSource::Unknown;
+    }
+    return r;
 }

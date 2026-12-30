@@ -15,10 +15,13 @@ class AudioRecorder;
 class AbstractCloudSttClient;
 class AbstractLlmClient;
 class AbstractTextInjector;
+class CleanupModelManager;
+class CleanupWorker;
 class GlobalShortcutManager;
 class SettingsManager;
 class HistoryRepository;
 class SystemService;
+class TranscriptPostProcessor;
 
 class DictationCoordinator : public QObject {
     Q_OBJECT
@@ -69,6 +72,9 @@ public:
     [[nodiscard]] AbstractCloudSttClient* cloudClient() const noexcept;
 
     void setLlmClient(AbstractLlmClient* llmClient);
+    void setCleanupWorker(CleanupWorker* worker);
+    void setCleanupModelManager(CleanupModelManager* manager);
+    [[nodiscard]] TranscriptPostProcessor* postProcessor() const noexcept { return m_postProcessor; }
     void setShortcutManager(GlobalShortcutManager* mgr);
     void setTextInjector(AbstractTextInjector* injector);
     [[nodiscard]] AbstractTextInjector* textInjector() const noexcept;
@@ -157,8 +163,7 @@ private:
     void onMaxDurationReached();
     void onSttTranscriptionReady(const QString& text);
     void onSttError(const QString& error);
-    void onLlmEnhancementReady(const QString& enhancedText);
-    void onLlmError(const QString& error, const QString& fallbackRawText);
+    void onPostProcessFinished(const QString& text, bool usedFallback, const QString& warning);
     void onShortcutActivated(const QString& shortcutId);
     void onShortcutDeactivated(const QString& shortcutId);
     void updateCoordinatorHealth();
@@ -168,11 +173,15 @@ private:
     void setLastError(const QString& error);
     void completeTranscription(const QString& text);
     void finishTranscriptionAndInject(const QString& text);
+    [[nodiscard]] int effectiveCleanupMode() const;
 
     AudioRecorder* m_recorder = nullptr;
     AbstractSttClient* m_sttEngine = nullptr;
     QPointer<AbstractCloudSttClient> m_cloudClient;
     AbstractLlmClient* m_llmClient = nullptr;
+    CleanupWorker* m_cleanupWorker = nullptr;
+    CleanupModelManager* m_cleanupModelManager = nullptr;
+    TranscriptPostProcessor* m_postProcessor = nullptr;
     GlobalShortcutManager* m_shortcutMgr = nullptr;
     AbstractTextInjector* m_injector = nullptr;
     SettingsManager* m_settingsManager = nullptr;

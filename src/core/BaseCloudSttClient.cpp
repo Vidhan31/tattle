@@ -423,6 +423,20 @@ void BaseCloudSttClient::handleApiResponse(const CloudApiResponse& res) {
     qCDebug(lcNetwork) << m_providerLogName << ": Transcription successfully received -> Length:" << text.size()
                        << "chars";
 
+    m_lastResult = buildTranscriptionResult(text);
     setLastError({}, ErrorCategory::None);
     emit transcriptionReady(text);
+}
+
+TranscriptionResult BaseCloudSttClient::lastTranscriptionResult() const {
+    return m_lastResult;
+}
+
+TranscriptionResult BaseCloudSttClient::buildTranscriptionResult(const QString& text) const {
+    TranscriptionResult r;
+    r.text = text;
+    r.isCloud = true;
+    r.providerId = m_providerDisplayName.toLower();
+    r.alreadyFormatted = handlesSmartFormatting();
+    return r;
 }

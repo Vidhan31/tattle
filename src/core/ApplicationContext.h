@@ -12,6 +12,8 @@ class GlobalShortcutManager;
 class GroqLlmClient;
 class GroqSttClient;
 class AbstractLlmClient;
+class CleanupModelManager;
+class CleanupWorker;
 class LinuxNotificationService;
 class ModelService;
 class StatusNotifierService;
@@ -52,6 +54,8 @@ public:
     [[nodiscard]] TranscribeSttClient* transcribeSttClient() const noexcept;
     [[nodiscard]] TranscribeModelManager* transcribeModelManager() const noexcept;
     [[nodiscard]] AbstractLlmClient* llmClient() const noexcept;
+    [[nodiscard]] CleanupModelManager* cleanupModelManager() const noexcept;
+    [[nodiscard]] CleanupWorker* cleanupWorker() const noexcept;
     [[nodiscard]] GroqSttClient* groqSttClient() const noexcept;
     [[nodiscard]] GeminiSttClient* geminiSttClient() const noexcept;
     [[nodiscard]] MetaMusaSttClient* metaMusaSttClient() const noexcept;
@@ -82,6 +86,8 @@ private:
     CompositeSttEngine* m_compositeSttEngine = nullptr;
     NotificationPresenter* m_notificationPresenter = nullptr;
     GroqLlmClient* m_groqLlmClient = nullptr;
+    CleanupModelManager* m_cleanupModelManager = nullptr;
+    CleanupWorker* m_cleanupWorker = nullptr;
     AudioRecorder* m_audioRecorder = nullptr;
     GlobalShortcutManager* m_shortcutManager = nullptr;
     DaemonConnector* m_daemonConnector = nullptr;

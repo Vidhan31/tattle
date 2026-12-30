@@ -110,6 +110,23 @@ void SettingsManager::load() {
     newSpeech.recordingMode = (modeStr == u"PushToTalk"_s) ? RecordingMode::PushToTalk : RecordingMode::Toggle;
     newSpeech.autoSwitchOffline = settings.value(SettingsKeys::kSpeechAutoSwitchOffline.toString(), true).toBool();
 
+    const bool legacyLlmEnabled = settings.value(SettingsKeys::kGroqLlmEnabled.toString(), false).toBool();
+    const QString cleanupKey = SettingsKeys::kSpeechCleanupMode.toString();
+    if (settings.contains(cleanupKey)) {
+        newSpeech.hasExplicitCleanupMode = true;
+        const QString cleanupStr = settings.value(cleanupKey).toString().trimmed().toLower();
+        if (cleanupStr == u"local"_s || cleanupStr == u"1"_s) {
+            newSpeech.cleanupMode = CleanupMode::Local;
+        } else if (cleanupStr == u"groq"_s || cleanupStr == u"2"_s) {
+            newSpeech.cleanupMode = CleanupMode::Groq;
+        } else {
+            newSpeech.cleanupMode = CleanupMode::Off;
+        }
+    } else {
+        newSpeech.hasExplicitCleanupMode = false;
+        newSpeech.cleanupMode = legacyLlmEnabled ? CleanupMode::Groq : CleanupMode::Off;
+    }
+
     GroqSttConfig newGroq;
     newGroq.model =
         validateGroqModel(settings.value(SettingsKeys::kGroqModel.toString(), u"whisper-large-v3-turbo"_s).toString());
@@ -138,7 +155,7 @@ void SettingsManager::load() {
     newSarvam.customVocabulary = settings.value(SettingsKeys::kSarvamCustomVocabulary.toString(), QString()).toString();
 
     LlmConfig newLlm;
-    newLlm.enabled = settings.value(SettingsKeys::kGroqLlmEnabled.toString(), false).toBool();
+    newLlm.enabled = (newSpeech.cleanupMode == CleanupMode::Groq);
     newLlm.model =
         validateLlmModel(settings.value(SettingsKeys::kGroqLlmModel.toString(), u"openai/gpt-oss-20b"_s).toString());
     newLlm.preset = validateLlmPreset(settings.value(SettingsKeys::kGroqLlmPreset.toString(), u"grammar"_s).toString());
@@ -239,6 +256,10 @@ void SettingsManager::save() const {
     settings.setValue(SettingsKeys::kSpeechRecordingMode.toString(),
                       m_speechConfig.recordingMode == RecordingMode::PushToTalk ? u"PushToTalk"_s : u"Toggle"_s);
     settings.setValue(SettingsKeys::kSpeechAutoSwitchOffline.toString(), m_speechConfig.autoSwitchOffline);
+    settings.setValue(SettingsKeys::kSpeechCleanupMode.toString(),
+                      m_speechConfig.cleanupMode == CleanupMode::Local
+                          ? u"Local"_s
+                          : (m_speechConfig.cleanupMode == CleanupMode::Groq ? u"Groq"_s : u"Off"_s));
 
     settings.setValue(SettingsKeys::kGroqModel.toString(), m_groqSttConfig.model);
     settings.setValue(SettingsKeys::kGroqLanguage.toString(), m_groqSttConfig.language);
@@ -293,8 +314,40 @@ void SettingsManager::setSpeechConfig(const SpeechConfig& config) {
     settings.setValue(SettingsKeys::kSpeechRecordingMode.toString(),
                       m_speechConfig.recordingMode == RecordingMode::PushToTalk ? u"PushToTalk"_s : u"Toggle"_s);
     settings.setValue(SettingsKeys::kSpeechAutoSwitchOffline.toString(), m_speechConfig.autoSwitchOffline);
+    const bool groqEnabled = (m_speechConfig.cleanupMode == CleanupMode::Groq);
+    settings.setValue(SettingsKeys::kSpeechCleanupMode.toString(), m_speechConfig.cleanupMode == CleanupMode::Local
+                                                                       ? u"Local"_s
+                                                                       : (groqEnabled ? u"Groq"_s : u"Off"_s));
+    settings.setValue(SettingsKeys::kGroqLlmEnabled.toString(), groqEnabled);
     settings.sync();
     emit speechConfigChanged(m_speechConfig);
+    if (m_llmConfig.enabled != groqEnabled) {
+        m_llmConfig.enabled = groqEnabled;
+        emit llmConfigChanged(m_llmConfig);
+        emit settingChanged(SettingsKeys::kGroqLlmEnabled.toString(), groqEnabled);
+    }
+}
+
+void SettingsManager::setCleanupMode(CleanupMode mode) {
+    if (m_speechConfig.cleanupMode == mode && m_speechConfig.hasExplicitCleanupMode) {
+        return;
+    }
+    m_speechConfig.cleanupMode = mode;
+    m_speechConfig.hasExplicitCleanupMode = true;
+    const QString modeStr =
+        (mode == CleanupMode::Local) ? u"Local"_s : (mode == CleanupMode::Groq ? u"Groq"_s : u"Off"_s);
+    const bool groqEnabled = (mode == CleanupMode::Groq);
+    QSettings settings;
+    settings.setValue(SettingsKeys::kSpeechCleanupMode.toString(), modeStr);
+    settings.setValue(SettingsKeys::kGroqLlmEnabled.toString(), groqEnabled);
+    settings.sync();
+    emit speechConfigChanged(m_speechConfig);
+    emit settingChanged(SettingsKeys::kSpeechCleanupMode.toString(), modeStr);
+    if (m_llmConfig.enabled != groqEnabled) {
+        m_llmConfig.enabled = groqEnabled;
+        emit llmConfigChanged(m_llmConfig);
+        emit settingChanged(SettingsKeys::kGroqLlmEnabled.toString(), groqEnabled);
+    }
 }
 
 void SettingsManager::setBackend(TranscriptionBackend backend) {
@@ -582,13 +635,22 @@ void SettingsManager::setLlmConfig(const LlmConfig& config) {
 }
 
 void SettingsManager::setLlmEnabled(bool enabled) {
-    if (m_llmConfig.enabled != enabled) {
-        m_llmConfig.enabled = enabled;
+    if (enabled) {
+        setCleanupMode(CleanupMode::Groq);
+        return;
+    }
+    if (m_speechConfig.cleanupMode == CleanupMode::Groq) {
+        setCleanupMode(CleanupMode::Off);
+        return;
+    }
+    // Preserve Local mode when a legacy client writes Groq/LlmEnabled=false.
+    if (m_llmConfig.enabled) {
+        m_llmConfig.enabled = false;
         QSettings settings;
-        settings.setValue(SettingsKeys::kGroqLlmEnabled.toString(), enabled);
+        settings.setValue(SettingsKeys::kGroqLlmEnabled.toString(), false);
         settings.sync();
         emit llmConfigChanged(m_llmConfig);
-        emit settingChanged(SettingsKeys::kGroqLlmEnabled.toString(), enabled);
+        emit settingChanged(SettingsKeys::kGroqLlmEnabled.toString(), false);
     }
 }
 
@@ -843,6 +905,16 @@ void SettingsManager::setSetting(const QString& key, const QVariant& value) {
         }
     } else if (key == SettingsKeys::kSpeechAutoSwitchOffline) {
         setAutoSwitchOffline(value.toBool());
+    } else if (key == SettingsKeys::kSpeechCleanupMode) {
+        if (value.metaType().id() == QMetaType::Int) {
+            const int v = value.toInt();
+            setCleanupMode(v == 1 ? CleanupMode::Local : (v == 2 ? CleanupMode::Groq : CleanupMode::Off));
+        } else {
+            const QString s = value.toString().trimmed().toLower();
+            setCleanupMode(s == u"local"_s || s == u"1"_s
+                               ? CleanupMode::Local
+                               : (s == u"groq"_s || s == u"2"_s ? CleanupMode::Groq : CleanupMode::Off));
+        }
     } else if (key == SettingsKeys::kGroqModel) {
         setGroqModel(value.toString());
     } else if (key == SettingsKeys::kGroqLanguage) {
@@ -923,6 +995,11 @@ QVariant SettingsManager::getSetting(const QString& key, const QVariant& default
     }
     if (key == SettingsKeys::kSpeechAutoSwitchOffline) {
         return m_speechConfig.autoSwitchOffline;
+    }
+    if (key == SettingsKeys::kSpeechCleanupMode) {
+        return m_speechConfig.cleanupMode == CleanupMode::Local
+                   ? u"Local"_s
+                   : (m_speechConfig.cleanupMode == CleanupMode::Groq ? u"Groq"_s : u"Off"_s);
     }
     if (key == SettingsKeys::kGroqModel) {
         return m_groqSttConfig.model;
@@ -1027,6 +1104,10 @@ QVariantMap SettingsManager::allSettings() const {
     map.insert(SettingsKeys::kSpeechRecordingMode.toString(),
                m_speechConfig.recordingMode == RecordingMode::PushToTalk ? u"PushToTalk"_s : u"Toggle"_s);
     map.insert(SettingsKeys::kSpeechAutoSwitchOffline.toString(), m_speechConfig.autoSwitchOffline);
+    map.insert(SettingsKeys::kSpeechCleanupMode.toString(),
+               m_speechConfig.cleanupMode == CleanupMode::Local
+                   ? u"Local"_s
+                   : (m_speechConfig.cleanupMode == CleanupMode::Groq ? u"Groq"_s : u"Off"_s));
     map.insert(SettingsKeys::kGroqModel.toString(), m_groqSttConfig.model);
     map.insert(SettingsKeys::kGroqLanguage.toString(), m_groqSttConfig.language);
     map.insert(SettingsKeys::kGroqCustomPrompt.toString(), m_groqSttConfig.customPrompt);

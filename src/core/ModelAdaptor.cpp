@@ -2,6 +2,8 @@
 
 #include "ModelService.h"
 
+using namespace Qt::StringLiterals;
+
 ModelAdaptor::ModelAdaptor(ModelService* service, QObject* parent)
     : QDBusAbstractAdaptor(parent)
     , m_service(service) {
@@ -11,6 +13,7 @@ ModelAdaptor::ModelAdaptor(ModelService* service, QObject* parent)
         connect(m_service, &ModelService::modelStatusChanged, this, &ModelAdaptor::modelStatusChanged);
         connect(m_service, &ModelService::computeDeviceChanged, this, &ModelAdaptor::computeDeviceChanged);
         connect(m_service, &ModelService::modelCatalogChanged, this, &ModelAdaptor::modelCatalogChanged);
+        connect(m_service, &ModelService::cleanupModelChanged, this, &ModelAdaptor::cleanupModelChanged);
     }
 }
 
@@ -127,5 +130,53 @@ void ModelAdaptor::checkModelDiskSpace() {
 void ModelAdaptor::clearModelCatalogLastError() {
     if (m_service) {
         m_service->clearModelCatalogLastError();
+    }
+}
+
+bool ModelAdaptor::cleanupBackendAvailable() const {
+    return m_service ? ModelService::cleanupBackendAvailable() : false;
+}
+
+bool ModelAdaptor::cleanupModelInstalled() const {
+    return m_service && m_service->cleanupModelInstalled();
+}
+
+bool ModelAdaptor::cleanupModelDownloading() const {
+    return m_service && m_service->cleanupModelDownloading();
+}
+
+qreal ModelAdaptor::cleanupModelProgress() const {
+    return m_service ? m_service->cleanupModelProgress() : 0.0;
+}
+
+QString ModelAdaptor::cleanupModelBytes() const {
+    return m_service ? m_service->cleanupModelBytes() : QString();
+}
+
+QString ModelAdaptor::cleanupModelState() const {
+    return m_service ? m_service->cleanupModelState() : u"not_installed"_s;
+}
+
+QString ModelAdaptor::cleanupModelError() const {
+    return m_service ? m_service->cleanupModelError() : QString();
+}
+
+bool ModelAdaptor::startCleanupModelDownload() {
+    return m_service && m_service->startCleanupModelDownload();
+}
+
+void ModelAdaptor::cancelCleanupModelDownload() {
+    if (m_service) {
+        m_service->cancelCleanupModelDownload();
+    }
+}
+
+bool ModelAdaptor::removeCleanupModel() {
+    return m_service && m_service->removeCleanupModel();
+}
+
+void ModelAdaptor::clearCleanupModelError() {
+    if (m_service) {
+        m_service->clearCleanupModelError();
     }
 }

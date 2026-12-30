@@ -10,11 +10,14 @@
 #include "AbstractLlmClient.h"
 #include "AbstractSttClient.h"
 #include "ApplicationContext.h"
+#include "CleanupModelManager.h"
+#include "CleanupWorker.h"
 #include "CompositeSttEngine.h"
 #include "GlobalShortcutManager.h"
 #include "HistoryRepository.h"
 #include "SettingsManager.h"
 #include "SystemService.h"
+#include "TranscriptPostProcessor.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -28,7 +31,9 @@ using namespace Qt::StringLiterals;
 DictationCoordinator::~DictationCoordinator() = default;
 
 DictationCoordinator::DictationCoordinator(QObject* parent)
-    : QObject(parent) {
+    : QObject(parent)
+    , m_postProcessor(new TranscriptPostProcessor(this)) {
+    connect(m_postProcessor, &TranscriptPostProcessor::finished, this, &DictationCoordinator::onPostProcessFinished);
     if (auto* inst = SettingsManager::instance()) {
         setSettingsManager(inst);
     } else {
@@ -210,14 +215,8 @@ void DictationCoordinator::setSttEngine(AbstractSttClient* engine) {
         if (auto* comp = qobject_cast<CompositeSttEngine*>(m_sttEngine)) {
             connect(comp, &CompositeSttEngine::activeBackendChanged, this, [this]() {
                 if (m_state == DictationState::Enhancing) {
-                    if (m_llmClient) {
-                        m_llmClient->cancel();
-                    }
-                    const QString rawText = m_pendingRawText;
-                    m_pendingRawText.clear();
-                    if (!rawText.isEmpty()) {
-                        completeTranscription(rawText);
-                        setStatusMessage(tr("Ready (Used original text)"));
+                    if (m_postProcessor && m_postProcessor->hasPending()) {
+                        m_postProcessor->cancelAndFallback();
                     } else {
                         cancelDictation();
                     }
@@ -301,19 +300,37 @@ void DictationCoordinator::setLlmClient(AbstractLlmClient* llmClient) {
     if (m_llmClient == llmClient) {
         return;
     }
-
-    if (m_llmClient) {
-        disconnect(m_llmClient, &AbstractLlmClient::enhancementReady, this,
-                   &DictationCoordinator::onLlmEnhancementReady);
-        disconnect(m_llmClient, &AbstractLlmClient::errorOccurred, this, &DictationCoordinator::onLlmError);
-    }
-
     m_llmClient = llmClient;
-
-    if (m_llmClient) {
-        connect(m_llmClient, &AbstractLlmClient::enhancementReady, this, &DictationCoordinator::onLlmEnhancementReady);
-        connect(m_llmClient, &AbstractLlmClient::errorOccurred, this, &DictationCoordinator::onLlmError);
+    if (m_postProcessor) {
+        m_postProcessor->setLlmClient(llmClient);
     }
+}
+
+void DictationCoordinator::setCleanupWorker(CleanupWorker* worker) {
+    if (m_cleanupWorker == worker) {
+        return;
+    }
+    m_cleanupWorker = worker;
+    if (m_postProcessor) {
+        m_postProcessor->setCleanupWorker(worker);
+    }
+}
+
+void DictationCoordinator::setCleanupModelManager(CleanupModelManager* manager) {
+    m_cleanupModelManager = manager;
+}
+
+int DictationCoordinator::effectiveCleanupMode() const {
+    if (m_settingsManager) {
+        const auto& cfg = m_settingsManager->speechConfig();
+        if (cfg.hasExplicitCleanupMode || cfg.cleanupMode != SettingsManager::CleanupMode::Off) {
+            return static_cast<int>(cfg.cleanupMode);
+        }
+    }
+    if (m_llmClient && m_llmClient->enabled()) {
+        return static_cast<int>(SettingsManager::CleanupMode::Groq);
+    }
+    return static_cast<int>(SettingsManager::CleanupMode::Off);
 }
 
 void DictationCoordinator::setShortcutManager(GlobalShortcutManager* mgr) {
@@ -392,14 +409,8 @@ void DictationCoordinator::setActiveBackend(TranscriptionBackend backend, bool p
         }
 
         if (m_state == DictationState::Enhancing) {
-            if (m_llmClient) {
-                m_llmClient->cancel();
-            }
-            const QString rawText = m_pendingRawText;
-            m_pendingRawText.clear();
-            if (!rawText.isEmpty()) {
-                completeTranscription(rawText);
-                setStatusMessage(tr("Ready (Used original text)"));
+            if (m_postProcessor && m_postProcessor->hasPending()) {
+                m_postProcessor->cancelAndFallback();
             } else {
                 cancelDictation();
             }
@@ -705,6 +716,10 @@ void DictationCoordinator::startRecording() {
     setLastError({});
     setState(DictationState::Recording);
     setStatusMessage(tr("Listening…"));
+    if (effectiveCleanupMode() == static_cast<int>(SettingsManager::CleanupMode::Local) && m_cleanupWorker &&
+        m_cleanupModelManager && m_cleanupModelManager->isInstalled() && !m_cleanupWorker->isReady()) {
+        m_cleanupWorker->warmUp(m_cleanupModelManager->activeBundlePath());
+    }
     if (m_recorder) {
         const auto maxDur = m_sttEngine ? m_sttEngine->maxAudioDuration() : std::nullopt;
         m_recorder->setMaxRecordingDuration(maxDur.value_or(std::chrono::minutes(5)));
@@ -759,8 +774,8 @@ void DictationCoordinator::cancelDictation() {
         m_sttEngine->cancel();
     }
 
-    if (m_llmClient) {
-        m_llmClient->cancel();
+    if (m_postProcessor) {
+        m_postProcessor->cancelSilent();
     }
 
     m_pendingRawText.clear();
@@ -849,42 +864,47 @@ void DictationCoordinator::onSttTranscriptionReady(const QString& text) {
 
     qCDebug(lcSpeech) << "DictationCoordinator: Raw STT transcription received (" << text.size() << "chars)";
 
-    const bool isCloud = (activeBackend() == TranscriptionBackend::Cloud);
-    if (isCloud && m_llmClient && m_llmClient->enabled()) {
-        if (m_sttEngine && m_sttEngine->handlesSmartFormatting()) {
-            qCDebug(lcSpeech)
-                << "DictationCoordinator: Active STT engine handled smart formatting natively; skipping LLM pass";
-            completeTranscription(text);
-            return;
-        }
+    TranscriptionResult meta = m_sttEngine ? m_sttEngine->lastTranscriptionResult() : TranscriptionResult {};
+    if (meta.text != text) {
+        meta.text = text;
+        meta.isCloud = (activeBackend() == TranscriptionBackend::Cloud);
+        meta.alreadyFormatted = m_sttEngine ? m_sttEngine->handlesSmartFormatting() : false;
+    }
 
-        qCDebug(lcSpeech) << "DictationCoordinator: Passing transcription to LLM post-processing...";
-        m_pendingRawText = text;
-        setState(DictationState::Enhancing);
-        setStatusMessage(tr("Cleaning up text…"));
-        m_llmClient->processText(text);
-        updateCoordinatorHealth();
-        return;
+    const auto mode = static_cast<SettingsManager::CleanupMode>(effectiveCleanupMode());
+    if (m_postProcessor) {
+        const bool groqAvailable = (m_llmClient != nullptr);
+        const bool localReady =
+            (m_cleanupWorker != nullptr && m_cleanupWorker->isReady() && !m_cleanupWorker->isBusy());
+        if (TranscriptPostProcessor::chooseRoute(meta, mode, groqAvailable, localReady) !=
+            TranscriptPostProcessor::Route::Bypass) {
+            m_pendingRawText = text;
+            setState(DictationState::Enhancing);
+            setStatusMessage(tr("Cleaning up text…"));
+            if (m_postProcessor->process(meta, mode)) {
+                updateCoordinatorHealth();
+                return;
+            }
+            m_pendingRawText.clear();
+        }
     }
 
     completeTranscription(text);
 }
 
-void DictationCoordinator::onLlmEnhancementReady(const QString& enhancedText) {
-    qCDebug(lcSpeech) << "DictationCoordinator: LLM enhanced text received (" << enhancedText.size() << "chars)";
+void DictationCoordinator::onPostProcessFinished(const QString& text, bool usedFallback, const QString& warning) {
+    if (m_state != DictationState::Enhancing) {
+        return;
+    }
     m_pendingRawText.clear();
-    completeTranscription(enhancedText);
-}
-
-void DictationCoordinator::onLlmError(const QString& error, const QString& fallbackRawText) {
-    qWarning() << "DictationCoordinator: LLM enhancement failed:" << error << "-> Falling back to raw transcription.";
-    emit llmFallbackWarningTriggered(error);
-
-    const QString rawToUse = !fallbackRawText.isEmpty() ? fallbackRawText : m_pendingRawText;
-    m_pendingRawText.clear();
-    if (!rawToUse.isEmpty()) {
-        completeTranscription(rawToUse);
-        setStatusMessage(tr("Ready (Used original text)"));
+    if (!warning.isEmpty()) {
+        emit llmFallbackWarningTriggered(warning);
+    }
+    if (!text.isEmpty()) {
+        completeTranscription(text);
+        if (usedFallback) {
+            setStatusMessage(tr("Ready (Used original text)"));
+        }
     } else {
         setState(DictationState::Idle);
         setStatusMessage(tr("Ready"));

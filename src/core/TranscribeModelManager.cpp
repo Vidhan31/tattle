@@ -95,6 +95,7 @@ void TranscribeModelManager::initPresets() {
             .sizeFormatted = u"~44 MiB"_s,
             .memoryFormatted = u"~120 MB RAM/VRAM"_s,
             .description = tr("Fastest English dictation with lowest resource usage and minimal latency."),
+            .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -119,6 +120,7 @@ void TranscribeModelManager::initPresets() {
             .sizeFormatted = u"~81 MiB"_s,
             .memoryFormatted = u"~220 MB RAM/VRAM"_s,
             .description = tr("Fast English transcription with improved accuracy for general speech."),
+            .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -179,6 +181,7 @@ void TranscribeModelManager::initPresets() {
             .sizeFormatted = u"~34 MiB"_s,
             .memoryFormatted = u"~100 MB RAM/VRAM"_s,
             .description = tr("Ultra-compact edge model designed for fast desktop dictation."),
+            .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -191,6 +194,7 @@ void TranscribeModelManager::initPresets() {
             .sizeFormatted = u"~74 MiB"_s,
             .memoryFormatted = u"~180 MB RAM/VRAM"_s,
             .description = tr("Balanced edge model with higher accuracy for English speech."),
+            .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}}};
 }

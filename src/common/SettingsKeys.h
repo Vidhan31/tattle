@@ -8,6 +8,7 @@ inline constexpr QStringView kSpeechBackend = u"Speech/Backend";
 inline constexpr QStringView kSpeechTranscriptionBackend = u"Speech/TranscriptionBackend";
 inline constexpr QStringView kSpeechRecordingMode = u"Speech/RecordingMode";
 inline constexpr QStringView kSpeechAutoSwitchOffline = u"Speech/AutoSwitchOffline";
+inline constexpr QStringView kSpeechCleanupMode = u"Speech/CleanupMode";
 
 inline constexpr QStringView kTranscribeSelectedModel = u"Transcribe/SelectedModel";
 

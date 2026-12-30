@@ -26,6 +26,14 @@ class ModelAdaptor : public QDBusAbstractAdaptor {
     Q_PROPERTY(QString modelCatalogLastError READ modelCatalogLastError NOTIFY modelCatalogChanged)
     Q_PROPERTY(QString modelDiskSpace READ modelDiskSpace NOTIFY modelCatalogChanged)
 
+    Q_PROPERTY(bool cleanupBackendAvailable READ cleanupBackendAvailable CONSTANT)
+    Q_PROPERTY(bool cleanupModelInstalled READ cleanupModelInstalled NOTIFY cleanupModelChanged)
+    Q_PROPERTY(bool cleanupModelDownloading READ cleanupModelDownloading NOTIFY cleanupModelChanged)
+    Q_PROPERTY(qreal cleanupModelProgress READ cleanupModelProgress NOTIFY cleanupModelChanged)
+    Q_PROPERTY(QString cleanupModelBytes READ cleanupModelBytes NOTIFY cleanupModelChanged)
+    Q_PROPERTY(QString cleanupModelState READ cleanupModelState NOTIFY cleanupModelChanged)
+    Q_PROPERTY(QString cleanupModelError READ cleanupModelError NOTIFY cleanupModelChanged)
+
 public:
     explicit ModelAdaptor(ModelService* service, QObject* parent);
     ~ModelAdaptor() override = default;
@@ -47,10 +55,19 @@ public:
     [[nodiscard]] QString modelCatalogLastError() const;
     [[nodiscard]] QString modelDiskSpace() const;
 
+    [[nodiscard]] bool cleanupBackendAvailable() const;
+    [[nodiscard]] bool cleanupModelInstalled() const;
+    [[nodiscard]] bool cleanupModelDownloading() const;
+    [[nodiscard]] qreal cleanupModelProgress() const;
+    [[nodiscard]] QString cleanupModelBytes() const;
+    [[nodiscard]] QString cleanupModelState() const;
+    [[nodiscard]] QString cleanupModelError() const;
+
 signals:
     void modelStatusChanged();
     void computeDeviceChanged();
     void modelCatalogChanged();
+    void cleanupModelChanged();
 
 public slots:
     void loadModel(const QString& customPath = QString());
@@ -63,6 +80,10 @@ public slots:
     void refreshModelCatalog();
     void checkModelDiskSpace();
     void clearModelCatalogLastError();
+    bool startCleanupModelDownload();
+    void cancelCleanupModelDownload();
+    bool removeCleanupModel();
+    void clearCleanupModelError();
 
 private:
     ModelService* m_service;

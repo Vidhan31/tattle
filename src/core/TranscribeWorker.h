@@ -33,6 +33,7 @@ signals:
                      const QString& activeDevice);
     void modelUnloaded(uint64_t unloadRequestId = 0);
     void transcriptionFinished(uint64_t requestId, const QString& text);
+    void transcriptionFinishedWithLanguage(uint64_t requestId, const QString& text, const QString& detectedLanguage);
     void transcriptionFailed(uint64_t requestId, const QString& error);
 
 private:

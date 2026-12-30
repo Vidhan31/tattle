@@ -31,6 +31,14 @@ class ModelClient : public QObject {
     Q_PROPERTY(QString modelCatalogLastError READ modelCatalogLastError NOTIFY modelCatalogChanged FINAL)
     Q_PROPERTY(QString modelDiskSpace READ modelDiskSpace NOTIFY modelCatalogChanged FINAL)
 
+    Q_PROPERTY(bool cleanupBackendAvailable READ cleanupBackendAvailable NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(bool cleanupModelInstalled READ cleanupModelInstalled NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(bool cleanupModelDownloading READ cleanupModelDownloading NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(qreal cleanupModelProgress READ cleanupModelProgress NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(QString cleanupModelBytes READ cleanupModelBytes NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(QString cleanupModelState READ cleanupModelState NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(QString cleanupModelError READ cleanupModelError NOTIFY cleanupModelChanged FINAL)
+
 public:
     explicit ModelClient(QObject* parent = nullptr);
     ~ModelClient() override;
@@ -55,12 +63,21 @@ public:
     [[nodiscard]] QString modelCatalogLastError() const;
     [[nodiscard]] QString modelDiskSpace() const;
 
+    [[nodiscard]] bool cleanupBackendAvailable() const noexcept;
+    [[nodiscard]] bool cleanupModelInstalled() const noexcept;
+    [[nodiscard]] bool cleanupModelDownloading() const noexcept;
+    [[nodiscard]] qreal cleanupModelProgress() const noexcept;
+    [[nodiscard]] QString cleanupModelBytes() const;
+    [[nodiscard]] QString cleanupModelState() const;
+    [[nodiscard]] QString cleanupModelError() const;
+
 signals:
     void connectedChanged();
     void modelStatusChanged();
     void computeDeviceChanged();
     void vulkanSupportedChanged();
     void modelCatalogChanged();
+    void cleanupModelChanged();
 
 public slots:
     void loadModel(const QString& customPath = QString());
@@ -73,11 +90,16 @@ public slots:
     void refreshModelCatalog();
     void checkModelDiskSpace();
     void clearModelCatalogLastError();
+    void startCleanupModelDownload();
+    void cancelCleanupModelDownload();
+    void removeCleanupModel();
+    void clearCleanupModelError();
 
 private:
     void setupDBusConnections();
     Q_INVOKABLE void syncFromDaemon();
     Q_INVOKABLE void syncModelCatalog();
+    Q_INVOKABLE void syncCleanupModel();
     Q_INVOKABLE void onServiceRegistered(const QString& serviceName);
     Q_INVOKABLE void onServiceUnregistered(const QString& serviceName);
     Q_INVOKABLE void onPropertiesChanged(const QString& interfaceName, const QVariantMap& changedProperties,
@@ -104,4 +126,12 @@ private:
     QString m_modelDownloadBytes;
     QString m_modelCatalogLastError;
     QString m_modelDiskSpace;
+
+    bool m_cleanupBackendAvailable = false;
+    bool m_cleanupModelInstalled = false;
+    bool m_cleanupModelDownloading = false;
+    qreal m_cleanupModelProgress = 0.0;
+    QString m_cleanupModelBytes;
+    QString m_cleanupModelState {QStringLiteral("not_installed")};
+    QString m_cleanupModelError;
 };

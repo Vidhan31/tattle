@@ -330,13 +330,21 @@ Item {
                 title: qsTr("Text Cleanup")
                 description: qsTr("Automatically polish, reformat, or fix transcribed text with language models")
 
-                PreferenceSwitch {
-                    id: enableSwitch
-                    title: qsTr("Enable Text Cleanup")
-                    description: qsTr("Apply formatting and corrections to transcribed text")
-                    checked: AppSettings.llmEnabled
-                    onToggled: {
-                        AppSettings.llmEnabled = enableSwitch.checked;
+                PreferenceRow {
+                    title: qsTr("Cleanup Mode")
+                    description: AppSettings.cleanupMode === "Groq" ? qsTr(
+                                                                          "Groq text cleanup is active. Change it under Engine Settings → Text Cleanup.") :
+                                                                      (AppSettings.cleanupMode === "Local" ? qsTr(
+                                                                                                                 "On-device cleanup is currently selected. Switch to Groq under Engine Settings → Text Cleanup to use these options.") :
+                                                                                                             qsTr("Text cleanup is off. Choose Groq under Engine Settings → Text Cleanup to enable these options."))
+                    layoutVertical: false
+
+                    StyledButton {
+                        text: AppSettings.cleanupMode === "Groq" ? qsTr("Turn Off") : qsTr("Use Groq")
+                        variant: "secondary"
+                        onClicked: {
+                            AppSettings.cleanupMode = AppSettings.cleanupMode === "Groq" ? "Off" : "Groq";
+                        }
                     }
                 }
 

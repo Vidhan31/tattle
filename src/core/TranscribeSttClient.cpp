@@ -28,7 +28,7 @@ TranscribeSttClient::TranscribeSttClient(QObject* parent)
             Qt::QueuedConnection);
     connect(m_worker, &TranscribeWorker::modelUnloaded, this, &TranscribeSttClient::onWorkerModelUnloaded,
             Qt::QueuedConnection);
-    connect(m_worker, &TranscribeWorker::transcriptionFinished, this,
+    connect(m_worker, &TranscribeWorker::transcriptionFinishedWithLanguage, this,
             &TranscribeSttClient::onWorkerTranscriptionFinished, Qt::QueuedConnection);
     connect(m_worker, &TranscribeWorker::transcriptionFailed, this, &TranscribeSttClient::onWorkerTranscriptionFailed,
             Qt::QueuedConnection);
@@ -290,6 +290,15 @@ void TranscribeSttClient::transcribe(const QByteArray& wavData) {
 
     const uint64_t reqId = m_nextRequestId++;
     m_activeRequestId = reqId;
+    m_dispatchedModelId.clear();
+    m_dispatchedEnglishOnly = false;
+    if (m_modelManager) {
+        const QString selId = m_modelManager->selectedModelId();
+        m_dispatchedModelId = selId;
+        if (const auto item = m_modelManager->model(selId)) {
+            m_dispatchedEnglishOnly = item->englishOnly;
+        }
+    }
     setBusy(true);
     setLastError({});
 
@@ -361,7 +370,8 @@ void TranscribeSttClient::onWorkerModelUnloaded(uint64_t unloadRequestId) {
     emit readyChanged();
 }
 
-void TranscribeSttClient::onWorkerTranscriptionFinished(uint64_t requestId, const QString& text) {
+void TranscribeSttClient::onWorkerTranscriptionFinished(uint64_t requestId, const QString& text,
+                                                        const QString& detectedLanguage) {
     if (requestId == 0 || requestId != m_activeRequestId) {
         qCDebug(lcSpeech) << "TranscribeSttClient: Discarding stale transcription finished for request" << requestId
                           << "(active request:" << m_activeRequestId << ")";
@@ -378,8 +388,29 @@ void TranscribeSttClient::onWorkerTranscriptionFinished(uint64_t requestId, cons
         return;
     }
 
+    TranscriptionResult meta;
+    meta.text = text;
+    meta.isCloud = false;
+    meta.providerId = u"transcribe"_s;
+    meta.modelId = m_dispatchedModelId;
+    const QString normDetected = TranscriptionResult::normalizeLanguageTag(detectedLanguage);
+    if (!normDetected.isEmpty()) {
+        meta.language = normDetected;
+        meta.languageSource = TranscriptionResult::LanguageSource::Detected;
+    } else if (m_dispatchedEnglishOnly) {
+        meta.language = u"en"_s;
+        meta.languageSource = TranscriptionResult::LanguageSource::ModelEnglishOnly;
+    } else {
+        meta.languageSource = TranscriptionResult::LanguageSource::Unknown;
+    }
+    m_lastResult = meta;
+
     setLastError({});
     emit transcriptionReady(text);
+}
+
+TranscriptionResult TranscribeSttClient::lastTranscriptionResult() const {
+    return m_lastResult;
 }
 
 void TranscribeSttClient::onWorkerTranscriptionFailed(uint64_t requestId, const QString& error) {

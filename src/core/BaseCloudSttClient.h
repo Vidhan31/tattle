@@ -44,6 +44,7 @@ public:
     int retrySecondsRemaining() const override;
     ErrorCategory errorCategory() const override;
     QString lastError() const override;
+    TranscriptionResult lastTranscriptionResult() const override;
 
     bool isReady() const override;
     bool isBusy() const override;
@@ -65,6 +66,7 @@ protected:
     void onApiKeySetChanged();
     virtual void sendTranscribeRequest() = 0;
     virtual bool parseTranscript(const CloudApiResponse& res, QString& outText) = 0;
+    virtual TranscriptionResult buildTranscriptionResult(const QString& text) const;
     virtual ErrorCategory classifyError(const CloudApiResponse& res, QString& outMessage);
     void handleApiResponse(const CloudApiResponse& res);
 
@@ -89,6 +91,7 @@ protected:
 
     QByteArray m_lastWavData;
     QString m_lastError;
+    TranscriptionResult m_lastResult;
     ErrorCategory m_errorCategory = ErrorCategory::None;
     int m_retrySecondsRemaining = 0;
     int m_retryCount = 0;

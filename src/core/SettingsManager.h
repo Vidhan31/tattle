@@ -19,10 +19,16 @@ public:
     enum class RecordingMode { Toggle = 0, PushToTalk };
     Q_ENUM(RecordingMode)
 
+    // NOLINTNEXTLINE(performance-enum-size) QML-registered enums need int backing for qmlcachegen AOT
+    enum class CleanupMode { Off = 0, Local = 1, Groq = 2 };
+    Q_ENUM(CleanupMode)
+
     struct SpeechConfig {
         TranscriptionBackend backend = TranscriptionBackend::Cloud;
         RecordingMode recordingMode = RecordingMode::Toggle;
         bool autoSwitchOffline = true;
+        CleanupMode cleanupMode = CleanupMode::Off;
+        bool hasExplicitCleanupMode = false;
         bool operator==(const SpeechConfig&) const = default;
     };
 
@@ -132,6 +138,7 @@ public:
     void setBackend(TranscriptionBackend backend);
     void setRecordingMode(RecordingMode mode);
     void setAutoSwitchOffline(bool enable);
+    void setCleanupMode(CleanupMode mode);
 
     void setGroqModel(const QString& model);
     void setGroqLanguage(const QString& language);

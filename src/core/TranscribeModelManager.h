@@ -21,6 +21,7 @@ struct TranscribeModelItem {
     QString sizeFormatted;
     QString memoryFormatted;
     QString description;
+    bool englishOnly = false;
     bool isInstalled = false;
     qint64 installedSizeBytes = 0;
     QString installedSizeFormatted;

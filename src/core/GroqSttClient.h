@@ -38,12 +38,15 @@ signals:
 protected:
     void sendTranscribeRequest() override;
     bool parseTranscript(const CloudApiResponse& res, QString& outText) override;
+    TranscriptionResult buildTranscriptionResult(const QString& text) const override;
 
 private:
     QString m_selectedModel;
     QString m_language;
     QString m_customPrompt;
     QString m_lastFilename;
+    QString m_dispatchedModel;
+    QString m_dispatchedLanguage;
 
     static constexpr QStringView kDefaultModel = u"whisper-large-v3-turbo";
     static constexpr QStringView kApiEndpoint = u"https://api.groq.com/openai/v1/audio/transcriptions";

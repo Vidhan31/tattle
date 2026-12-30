@@ -3,6 +3,9 @@
 #include "DictationCoordinator.h"
 #include "LoggingCategories.h"
 
+#include "CleanupEngine.h"
+#include "CleanupModelManager.h"
+#include "CleanupWorker.h"
 #include "TranscribeModelManager.h"
 #include "TranscribeSttClient.h"
 
@@ -95,6 +98,48 @@ void ModelService::setDictationCoordinator(DictationCoordinator* coordinator) {
 
 DictationCoordinator* ModelService::dictationCoordinator() const noexcept {
     return m_coordinator;
+}
+
+void ModelService::setCleanupModelManager(CleanupModelManager* manager) {
+    if (m_cleanupModelManager == manager) {
+        return;
+    }
+    if (m_cleanupModelManager) {
+        disconnect(m_cleanupModelManager, nullptr, this, nullptr);
+    }
+    m_cleanupModelManager = manager;
+    if (m_cleanupModelManager) {
+        connect(m_cleanupModelManager, &CleanupModelManager::statusChanged, this, &ModelService::cleanupModelChanged);
+        connect(m_cleanupModelManager, &CleanupModelManager::downloadStateChanged, this,
+                &ModelService::cleanupModelChanged);
+        connect(m_cleanupModelManager, &CleanupModelManager::downloadProgressChanged, this,
+                &ModelService::cleanupModelChanged);
+        connect(m_cleanupModelManager, &CleanupModelManager::lastErrorChanged, this,
+                &ModelService::cleanupModelChanged);
+    }
+    emit cleanupModelChanged();
+}
+
+CleanupModelManager* ModelService::cleanupModelManager() const noexcept {
+    return m_cleanupModelManager;
+}
+
+void ModelService::setCleanupWorker(CleanupWorker* worker) {
+    if (m_cleanupWorker == worker) {
+        return;
+    }
+    if (m_cleanupWorker) {
+        disconnect(m_cleanupWorker, nullptr, this, nullptr);
+    }
+    m_cleanupWorker = worker;
+    if (m_cleanupWorker) {
+        connect(m_cleanupWorker, &CleanupWorker::stateChanged, this, &ModelService::cleanupModelChanged);
+    }
+    emit cleanupModelChanged();
+}
+
+CleanupWorker* ModelService::cleanupWorker() const noexcept {
+    return m_cleanupWorker;
 }
 
 bool ModelService::isModelLoaded() const {
@@ -255,5 +300,76 @@ void ModelService::checkModelDiskSpace() {
 void ModelService::clearModelCatalogLastError() {
     if (m_modelManager) {
         m_modelManager->clearLastError();
+    }
+}
+
+bool ModelService::cleanupBackendAvailable() {
+    return tattle::cleanup::OnnxCleanupEngine::isBackendCompiled();
+}
+
+bool ModelService::cleanupModelInstalled() const {
+    return m_cleanupModelManager && m_cleanupModelManager->isInstalled();
+}
+
+bool ModelService::cleanupModelDownloading() const {
+    return m_cleanupModelManager && m_cleanupModelManager->isDownloading();
+}
+
+qreal ModelService::cleanupModelProgress() const {
+    return m_cleanupModelManager ? m_cleanupModelManager->downloadProgress() : 0.0;
+}
+
+QString ModelService::cleanupModelBytes() const {
+    return m_cleanupModelManager ? m_cleanupModelManager->downloadBytesFormatted() : QString();
+}
+
+QString ModelService::cleanupModelState() const {
+    if (!m_cleanupModelManager || !m_cleanupModelManager->isInstalled()) {
+        return u"not_installed"_s;
+    }
+    if (m_cleanupWorker) {
+        switch (m_cleanupWorker->state()) {
+            case CleanupWorker::State::Warming:
+                return u"warming"_s;
+            case CleanupWorker::State::Ready:
+                return u"ready"_s;
+            case CleanupWorker::State::Error:
+                return u"error"_s;
+            case CleanupWorker::State::Installed:
+                return u"installed"_s;
+            case CleanupWorker::State::NotInstalled:
+                return u"not_installed"_s;
+        }
+    }
+    return u"installed"_s;
+}
+
+QString ModelService::cleanupModelError() const {
+    if (m_cleanupModelManager && !m_cleanupModelManager->lastError().isEmpty()) {
+        return m_cleanupModelManager->lastError();
+    }
+    return m_cleanupWorker ? m_cleanupWorker->lastError() : QString();
+}
+
+bool ModelService::startCleanupModelDownload() {
+    return m_cleanupModelManager && m_cleanupModelManager->startDownload();
+}
+
+void ModelService::cancelCleanupModelDownload() {
+    if (m_cleanupModelManager) {
+        m_cleanupModelManager->cancelDownload();
+    }
+}
+
+bool ModelService::removeCleanupModel() {
+    if (m_cleanupWorker) {
+        m_cleanupWorker->unload();
+    }
+    return m_cleanupModelManager && m_cleanupModelManager->removeModel();
+}
+
+void ModelService::clearCleanupModelError() {
+    if (m_cleanupModelManager) {
+        m_cleanupModelManager->clearLastError();
     }
 }

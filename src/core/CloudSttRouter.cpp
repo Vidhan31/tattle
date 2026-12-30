@@ -239,6 +239,18 @@ bool CloudSttRouter::handlesSmartFormatting() const {
     return m_activeClient && m_activeClient->handlesSmartFormatting();
 }
 
+TranscriptionResult CloudSttRouter::lastTranscriptionResult() const {
+    if (!m_activeClient) {
+        return {};
+    }
+    TranscriptionResult r = m_activeClient->lastTranscriptionResult();
+    r.isCloud = true;
+    if (r.providerId.isEmpty()) {
+        r.providerId = m_activeProviderId;
+    }
+    return r;
+}
+
 std::optional<std::chrono::milliseconds> CloudSttRouter::maxAudioDuration() const {
     return m_activeClient ? m_activeClient->maxAudioDuration() : std::nullopt;
 }

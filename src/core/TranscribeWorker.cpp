@@ -290,8 +290,11 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
 
     const char* text = transcribe_full_text(m_session);
     const QString transcription = text ? QString::fromUtf8(text).trimmed() : QString();
+    const char* langPtr = transcribe_detected_language(m_session);
+    const QString detectedLang = langPtr ? QString::fromUtf8(langPtr).trimmed() : QString();
 
     qCDebug(lcSpeech) << "TranscribeWorker: Transcription request" << requestId << "completed successfully ("
-                      << transcription.size() << "chars)";
+                      << transcription.size() << "chars, detected language:" << detectedLang << ")";
+    emit transcriptionFinishedWithLanguage(requestId, transcription, detectedLang);
     emit transcriptionFinished(requestId, transcription);
 }

@@ -39,6 +39,7 @@ class AppSettings : public QObject {
     Q_PROPERTY(QString sarvamStyleRules READ sarvamStyleRules WRITE setSarvamStyleRules NOTIFY sarvamStyleRulesChanged FINAL)
     Q_PROPERTY(QString sarvamCustomVocabulary READ sarvamCustomVocabulary WRITE setSarvamCustomVocabulary NOTIFY sarvamCustomVocabularyChanged FINAL)
 
+    Q_PROPERTY(QString cleanupMode READ cleanupMode WRITE setCleanupMode NOTIFY cleanupModeChanged FINAL)
     Q_PROPERTY(bool llmEnabled READ llmEnabled WRITE setLlmEnabled NOTIFY llmEnabledChanged FINAL)
     Q_PROPERTY(QString llmModel READ llmModel WRITE setLlmModel NOTIFY llmModelChanged FINAL)
     Q_PROPERTY(QString llmPreset READ llmPreset WRITE setLlmPreset NOTIFY llmPresetChanged FINAL)
@@ -98,6 +99,8 @@ public:
     [[nodiscard]] QString sarvamCustomVocabulary() const;
     void setSarvamCustomVocabulary(const QString& vocabulary);
 
+    [[nodiscard]] QString cleanupMode() const;
+    void setCleanupMode(const QString& mode);
     [[nodiscard]] bool llmEnabled() const;
     void setLlmEnabled(bool enabled);
     [[nodiscard]] QString llmModel() const;
@@ -146,6 +149,7 @@ signals:
     void sarvamStylePresetChanged();
     void sarvamStyleRulesChanged();
     void sarvamCustomVocabularyChanged();
+    void cleanupModeChanged();
     void llmEnabledChanged();
     void llmModelChanged();
     void llmPresetChanged();
@@ -195,6 +199,7 @@ private:
     QString m_llmModel;
     QString m_llmPreset;
     QString m_llmCustomPrompt;
+    QString m_cleanupMode {QStringLiteral("Off")};
     double m_llmTemperature = 0.1;
     bool m_llmEnabled = false;
     bool m_soundEnabled = true;

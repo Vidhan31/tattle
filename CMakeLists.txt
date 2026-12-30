@@ -56,6 +56,8 @@ option(ENABLE_QT_DEPLOYMENT "Enable Qt deployment script generation for standalo
 option(BUILD_KEYINJECTORD "Build keyinjectord helper daemon" ON)
 option(ENABLE_CPACK_DEB "Configure CPack for Debian (.deb) package generation" OFF)
 option(ENABLE_VULKAN "Enable Vulkan GPU acceleration for transcribe.cpp" OFF)
+set(ENABLE_LOCAL_CLEANUP "AUTO" CACHE STRING "Enable ONNX Runtime backend for local transcript cleanup (AUTO, ON, OFF)")
+set_property(CACHE ENABLE_LOCAL_CLEANUP PROPERTY STRINGS "AUTO" "ON" "OFF")
 
 include(cmake/CompilerFlags.cmake)
 include(FetchContent)
@@ -142,6 +144,7 @@ if(TATTLE_WERROR)
     set(CMAKE_COMPILE_WARNING_AS_ERROR ON)
 endif()
 
+add_subdirectory(src/cleanup)
 add_subdirectory(src/core)
 add_subdirectory(src/ui)
 add_subdirectory(src/daemon)

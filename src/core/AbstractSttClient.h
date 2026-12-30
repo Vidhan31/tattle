@@ -1,5 +1,7 @@
 #pragma once
 
+#include "TranscriptionResult.h"
+
 #include <QByteArray>
 #include <QObject>
 #include <QString>
@@ -29,6 +31,7 @@ public:
 
     virtual QString lastError() const;
     virtual bool handlesSmartFormatting() const;
+    virtual TranscriptionResult lastTranscriptionResult() const;
     virtual std::optional<std::chrono::milliseconds> maxAudioDuration() const;
 
 signals:

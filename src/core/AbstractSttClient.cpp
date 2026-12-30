@@ -17,6 +17,10 @@ bool AbstractSttClient::handlesSmartFormatting() const {
     return false;
 }
 
+TranscriptionResult AbstractSttClient::lastTranscriptionResult() const {
+    return {};
+}
+
 std::optional<std::chrono::milliseconds> AbstractSttClient::maxAudioDuration() const {
     return std::nullopt;
 }

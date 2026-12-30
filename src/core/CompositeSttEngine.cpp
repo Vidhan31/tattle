@@ -393,6 +393,16 @@ bool CompositeSttEngine::handlesSmartFormatting() const {
     return client ? client->handlesSmartFormatting() : false;
 }
 
+TranscriptionResult CompositeSttEngine::lastTranscriptionResult() const {
+    auto* client = activeSttClient();
+    if (!client) {
+        return {};
+    }
+    TranscriptionResult r = client->lastTranscriptionResult();
+    r.isCloud = (m_activeBackend == TranscriptionBackend::Cloud);
+    return r;
+}
+
 std::optional<std::chrono::milliseconds> CompositeSttEngine::maxAudioDuration() const {
     auto* client = activeSttClient();
     return client ? client->maxAudioDuration() : std::nullopt;

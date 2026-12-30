@@ -192,6 +192,60 @@ void ModelClient::clearModelCatalogLastError() {
     emit modelCatalogChanged();
 }
 
+bool ModelClient::cleanupBackendAvailable() const noexcept {
+    return m_cleanupBackendAvailable;
+}
+
+bool ModelClient::cleanupModelInstalled() const noexcept {
+    return m_cleanupModelInstalled;
+}
+
+bool ModelClient::cleanupModelDownloading() const noexcept {
+    return m_cleanupModelDownloading;
+}
+
+qreal ModelClient::cleanupModelProgress() const noexcept {
+    return m_cleanupModelProgress;
+}
+
+QString ModelClient::cleanupModelBytes() const {
+    return m_cleanupModelBytes;
+}
+
+QString ModelClient::cleanupModelState() const {
+    return m_cleanupModelState;
+}
+
+QString ModelClient::cleanupModelError() const {
+    return m_cleanupModelError;
+}
+
+void ModelClient::startCleanupModelDownload() {
+    if (m_interface && m_interface->isValid()) {
+        m_interface->call(QDBus::NoBlock, u"startCleanupModelDownload"_s);
+    }
+}
+
+void ModelClient::cancelCleanupModelDownload() {
+    if (m_interface && m_interface->isValid()) {
+        m_interface->call(QDBus::NoBlock, u"cancelCleanupModelDownload"_s);
+    }
+}
+
+void ModelClient::removeCleanupModel() {
+    if (m_interface && m_interface->isValid()) {
+        m_interface->call(QDBus::NoBlock, u"removeCleanupModel"_s);
+    }
+}
+
+void ModelClient::clearCleanupModelError() {
+    if (m_interface && m_interface->isValid()) {
+        m_interface->call(QDBus::NoBlock, u"clearCleanupModelError"_s);
+    }
+    m_cleanupModelError.clear();
+    emit cleanupModelChanged();
+}
+
 void ModelClient::onServiceRegistered(const QString& serviceName) {
     if (serviceName != kServiceName) {
         return;
@@ -206,6 +260,7 @@ void ModelClient::onServiceRegistered(const QString& serviceName) {
     emit connectedChanged();
     syncFromDaemon();
     syncModelCatalog();
+    syncCleanupModel();
 }
 
 void ModelClient::onServiceUnregistered(const QString& serviceName) {
@@ -238,6 +293,7 @@ void ModelClient::setupDBusConnections() {
     bus.connect(kServiceName, kObjectPath, kInterface, u"modelStatusChanged"_s, this, SLOT(syncFromDaemon()));
     bus.connect(kServiceName, kObjectPath, kInterface, u"computeDeviceChanged"_s, this, SLOT(syncFromDaemon()));
     bus.connect(kServiceName, kObjectPath, kInterface, u"modelCatalogChanged"_s, this, SLOT(syncModelCatalog()));
+    bus.connect(kServiceName, kObjectPath, kInterface, u"cleanupModelChanged"_s, this, SLOT(syncCleanupModel()));
 }
 
 void ModelClient::syncFromDaemon() {
@@ -274,6 +330,22 @@ void ModelClient::syncModelCatalog() {
     emit modelCatalogChanged();
 }
 
+void ModelClient::syncCleanupModel() {
+    if (!m_interface || !m_interface->isValid()) {
+        return;
+    }
+
+    m_cleanupBackendAvailable = m_interface->property("cleanupBackendAvailable").toBool();
+    m_cleanupModelInstalled = m_interface->property("cleanupModelInstalled").toBool();
+    m_cleanupModelDownloading = m_interface->property("cleanupModelDownloading").toBool();
+    m_cleanupModelProgress = m_interface->property("cleanupModelProgress").toReal();
+    m_cleanupModelBytes = m_interface->property("cleanupModelBytes").toString();
+    m_cleanupModelState = m_interface->property("cleanupModelState").toString();
+    m_cleanupModelError = m_interface->property("cleanupModelError").toString();
+
+    emit cleanupModelChanged();
+}
+
 void ModelClient::onPropertiesChanged(const QString& interfaceName, const QVariantMap& changedProperties,
                                       const QStringList& invalidatedProperties) {
     Q_UNUSED(invalidatedProperties);
@@ -283,6 +355,7 @@ void ModelClient::onPropertiesChanged(const QString& interfaceName, const QVaria
 
     bool statusChanged = false;
     bool catalogChanged = false;
+    bool cleanupChanged = false;
 
     for (auto it = changedProperties.constBegin(); it != changedProperties.constEnd(); ++it) {
         const QString& key = it.key();
@@ -330,6 +403,27 @@ void ModelClient::onPropertiesChanged(const QString& interfaceName, const QVaria
         } else if (key == u"modelDiskSpace"_s) {
             m_modelDiskSpace = val.toString();
             catalogChanged = true;
+        } else if (key == u"cleanupBackendAvailable"_s) {
+            m_cleanupBackendAvailable = val.toBool();
+            cleanupChanged = true;
+        } else if (key == u"cleanupModelInstalled"_s) {
+            m_cleanupModelInstalled = val.toBool();
+            cleanupChanged = true;
+        } else if (key == u"cleanupModelDownloading"_s) {
+            m_cleanupModelDownloading = val.toBool();
+            cleanupChanged = true;
+        } else if (key == u"cleanupModelProgress"_s) {
+            m_cleanupModelProgress = val.toReal();
+            cleanupChanged = true;
+        } else if (key == u"cleanupModelBytes"_s) {
+            m_cleanupModelBytes = val.toString();
+            cleanupChanged = true;
+        } else if (key == u"cleanupModelState"_s) {
+            m_cleanupModelState = val.toString();
+            cleanupChanged = true;
+        } else if (key == u"cleanupModelError"_s) {
+            m_cleanupModelError = val.toString();
+            cleanupChanged = true;
         }
     }
 
@@ -338,5 +432,8 @@ void ModelClient::onPropertiesChanged(const QString& interfaceName, const QVaria
     }
     if (catalogChanged) {
         emit modelCatalogChanged();
+    }
+    if (cleanupChanged) {
+        emit cleanupModelChanged();
     }
 }

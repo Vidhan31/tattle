@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 
+class CleanupModelManager;
+class CleanupWorker;
 class TranscribeModelManager;
 class TranscribeSttClient;
 class DictationCoordinator;
@@ -27,6 +29,14 @@ class ModelService : public QObject {
     Q_PROPERTY(QString modelCatalogLastError READ modelCatalogLastError NOTIFY modelCatalogChanged FINAL)
     Q_PROPERTY(QString modelDiskSpace READ modelDiskSpace NOTIFY modelCatalogChanged FINAL)
 
+    Q_PROPERTY(bool cleanupBackendAvailable READ cleanupBackendAvailable CONSTANT FINAL)
+    Q_PROPERTY(bool cleanupModelInstalled READ cleanupModelInstalled NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(bool cleanupModelDownloading READ cleanupModelDownloading NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(qreal cleanupModelProgress READ cleanupModelProgress NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(QString cleanupModelBytes READ cleanupModelBytes NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(QString cleanupModelState READ cleanupModelState NOTIFY cleanupModelChanged FINAL)
+    Q_PROPERTY(QString cleanupModelError READ cleanupModelError NOTIFY cleanupModelChanged FINAL)
+
 public:
     explicit ModelService(QObject* parent = nullptr);
     ~ModelService() override = default;
@@ -39,6 +49,12 @@ public:
 
     void setDictationCoordinator(DictationCoordinator* coordinator);
     [[nodiscard]] DictationCoordinator* dictationCoordinator() const noexcept;
+
+    void setCleanupModelManager(CleanupModelManager* manager);
+    [[nodiscard]] CleanupModelManager* cleanupModelManager() const noexcept;
+
+    void setCleanupWorker(CleanupWorker* worker);
+    [[nodiscard]] CleanupWorker* cleanupWorker() const noexcept;
 
     [[nodiscard]] bool isModelLoaded() const;
     [[nodiscard]] bool isModelBusy() const;
@@ -57,6 +73,14 @@ public:
     [[nodiscard]] QString modelCatalogLastError() const;
     [[nodiscard]] QString modelDiskSpace() const;
 
+    [[nodiscard]] static bool cleanupBackendAvailable();
+    [[nodiscard]] bool cleanupModelInstalled() const;
+    [[nodiscard]] bool cleanupModelDownloading() const;
+    [[nodiscard]] qreal cleanupModelProgress() const;
+    [[nodiscard]] QString cleanupModelBytes() const;
+    [[nodiscard]] QString cleanupModelState() const;
+    [[nodiscard]] QString cleanupModelError() const;
+
     void loadModel(const QString& customPath = QString());
     void unloadModel();
     void checkModelStatus();
@@ -69,13 +93,21 @@ public:
     void checkModelDiskSpace();
     void clearModelCatalogLastError();
 
+    bool startCleanupModelDownload();
+    void cancelCleanupModelDownload();
+    bool removeCleanupModel();
+    void clearCleanupModelError();
+
 signals:
     void modelStatusChanged();
     void computeDeviceChanged();
     void modelCatalogChanged();
+    void cleanupModelChanged();
 
 private:
     TranscribeModelManager* m_modelManager = nullptr;
     TranscribeSttClient* m_transcribeClient = nullptr;
     DictationCoordinator* m_coordinator = nullptr;
+    CleanupModelManager* m_cleanupModelManager = nullptr;
+    CleanupWorker* m_cleanupWorker = nullptr;
 };

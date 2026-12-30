@@ -43,6 +43,13 @@ add_library(tattle_core STATIC
     TranscribeSttClient.cpp
     ModelDownloader.h
     ModelDownloader.cpp
+    CleanupModelManager.h
+    CleanupModelManager.cpp
+    CleanupWorker.h
+    CleanupWorker.cpp
+    TranscriptionResult.h
+    TranscriptPostProcessor.h
+    TranscriptPostProcessor.cpp
     TranscribeModelManager.h
     TranscribeModelManager.cpp
     GroqLlmClient.h
@@ -101,6 +108,7 @@ target_include_directories(tattle_core
 
 target_link_libraries(tattle_core
     PUBLIC
+        tattle_cleanup
         transcribe
         miniaudio
         Qt6::Core
@@ -112,6 +120,18 @@ target_link_libraries(tattle_core
     PRIVATE
         tattle::compiler_flags
 )
+
+find_package(PkgConfig QUIET)
+if(PkgConfig_FOUND)
+    pkg_check_modules(LIBARCHIVE QUIET IMPORTED_TARGET libarchive)
+    if(LIBARCHIVE_FOUND)
+        message(STATUS "Found libarchive ${LIBARCHIVE_VERSION}: enabling cleanup bundle ZIP extraction")
+        target_compile_definitions(tattle_core PUBLIC TATTLE_HAS_LIBARCHIVE=1)
+        target_link_libraries(tattle_core PRIVATE PkgConfig::LIBARCHIVE)
+    else()
+        message(STATUS "libarchive not found: cleanup bundle ZIP extraction disabled")
+    endif()
+endif()
 
 if(GGML_VULKAN AND TARGET Vulkan::Vulkan)
     target_link_libraries(tattle_core PRIVATE Vulkan::Vulkan)

@@ -39,6 +39,7 @@ public:
     QString modelFileName() const;
     QString computeDevice() const override;
     QString lastError() const override;
+    TranscriptionResult lastTranscriptionResult() const override;
     static bool isVulkanSupported();
 
     bool isReady() const override;
@@ -66,7 +67,8 @@ private:
     Q_INVOKABLE void onWorkerModelLoaded(uint64_t loadRequestId, const QString& modelPath, bool success,
                                          const QString& error, const QString& activeDevice);
     Q_INVOKABLE void onWorkerModelUnloaded(uint64_t unloadRequestId = 0);
-    Q_INVOKABLE void onWorkerTranscriptionFinished(uint64_t requestId, const QString& text);
+    Q_INVOKABLE void onWorkerTranscriptionFinished(uint64_t requestId, const QString& text,
+                                                   const QString& detectedLanguage = QString());
     Q_INVOKABLE void onWorkerTranscriptionFailed(uint64_t requestId, const QString& error);
 
     void setLastError(const QString& error);
@@ -91,4 +93,7 @@ private:
     QString m_loadedModelPath;
     QString m_computeDevice;
     QString m_lastError;
+    QString m_dispatchedModelId;
+    bool m_dispatchedEnglishOnly = false;
+    TranscriptionResult m_lastResult;
 };

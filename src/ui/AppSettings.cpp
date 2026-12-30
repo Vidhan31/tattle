@@ -132,11 +132,32 @@ AppSettings::AppSettings(QObject* parent)
                     m_sarvamCustomVocabulary = val;
                     emit sarvamCustomVocabularyChanged();
                 }
+            } else if (key == SettingsKeys::kSpeechCleanupMode) {
+                const QString raw = value.toString().trimmed().toLower();
+                const QString norm = (raw == u"local"_s || raw == u"1"_s)
+                                         ? u"Local"_s
+                                         : ((raw == u"groq"_s || raw == u"2"_s) ? u"Groq"_s : u"Off"_s);
+                if (m_cleanupMode != norm) {
+                    m_cleanupMode = norm;
+                    emit cleanupModeChanged();
+                }
+                const bool groqOn = (norm == u"Groq"_s);
+                if (m_llmEnabled != groqOn) {
+                    m_llmEnabled = groqOn;
+                    emit llmEnabledChanged();
+                }
             } else if (key == SettingsKeys::kGroqLlmEnabled) {
                 const bool val = value.toBool();
                 if (m_llmEnabled != val) {
                     m_llmEnabled = val;
                     emit llmEnabledChanged();
+                }
+                if (val && m_cleanupMode != u"Groq"_s) {
+                    m_cleanupMode = u"Groq"_s;
+                    emit cleanupModeChanged();
+                } else if (!val && m_cleanupMode == u"Groq"_s) {
+                    m_cleanupMode = u"Off"_s;
+                    emit cleanupModeChanged();
                 }
             } else if (key == SettingsKeys::kGroqLlmModel) {
                 const QString val = value.toString();
@@ -252,7 +273,16 @@ void AppSettings::loadPersistedValues() {
     m_sarvamStyleRules = getVal(SettingsKeys::kSarvamStyleRules, QString()).toString();
     m_sarvamCustomVocabulary = getVal(SettingsKeys::kSarvamCustomVocabulary, QString()).toString();
 
-    m_llmEnabled = getVal(SettingsKeys::kGroqLlmEnabled, false).toBool();
+    const bool legacyLlm = getVal(SettingsKeys::kGroqLlmEnabled, false).toBool();
+    const QString cleanupRaw = getVal(SettingsKeys::kSpeechCleanupMode, QString()).toString().trimmed().toLower();
+    if (!cleanupRaw.isEmpty()) {
+        m_cleanupMode = (cleanupRaw == u"local"_s || cleanupRaw == u"1"_s)
+                            ? u"Local"_s
+                            : ((cleanupRaw == u"groq"_s || cleanupRaw == u"2"_s) ? u"Groq"_s : u"Off"_s);
+    } else {
+        m_cleanupMode = legacyLlm ? u"Groq"_s : u"Off"_s;
+    }
+    m_llmEnabled = (m_cleanupMode == u"Groq"_s);
     m_llmModel = getVal(SettingsKeys::kGroqLlmModel, kDefaultLlmModel).toString();
     if (m_llmModel.isEmpty() || m_llmModel == u"llama-3.1-8b-instant"_s) {
         m_llmModel = kDefaultLlmModel;
@@ -521,17 +551,41 @@ void AppSettings::setSarvamCustomVocabulary(const QString& vocabulary) {
     emit sarvamCustomVocabularyChanged();
 }
 
+QString AppSettings::cleanupMode() const {
+    return m_cleanupMode;
+}
+
+void AppSettings::setCleanupMode(const QString& mode) {
+    const QString raw = mode.trimmed().toLower();
+    const QString norm = (raw == u"local"_s || raw == u"1"_s)
+                             ? u"Local"_s
+                             : ((raw == u"groq"_s || raw == u"2"_s) ? u"Groq"_s : u"Off"_s);
+    if (m_cleanupMode == norm) {
+        return;
+    }
+    m_cleanupMode = norm;
+    const bool groqOn = (norm == u"Groq"_s);
+    m_llmEnabled = groqOn;
+    persistValue(SettingsKeys::kSpeechCleanupMode.toString(), norm);
+    persistValue(SettingsKeys::kGroqLlmEnabled.toString(), groqOn);
+    emit cleanupModeChanged();
+    emit llmEnabledChanged();
+}
+
 bool AppSettings::llmEnabled() const {
     return m_llmEnabled;
 }
 
 void AppSettings::setLlmEnabled(bool enabled) {
-    if (m_llmEnabled == enabled) {
-        return;
+    if (enabled) {
+        setCleanupMode(u"Groq"_s);
+    } else if (m_cleanupMode == u"Groq"_s) {
+        setCleanupMode(u"Off"_s);
+    } else if (m_llmEnabled) {
+        m_llmEnabled = false;
+        persistValue(u"Groq/LlmEnabled"_s, false);
+        emit llmEnabledChanged();
     }
-    m_llmEnabled = enabled;
-    persistValue(u"Groq/LlmEnabled"_s, enabled);
-    emit llmEnabledChanged();
 }
 
 QString AppSettings::llmModel() const {
