@@ -39,7 +39,8 @@ int parseRetryAfterSeconds(const QByteArray& raw) {
     }
     bool ok = false;
     const double val = str.toDouble(&ok);
-    if (ok && val > 0.0 && val <= std::numeric_limits<int>::max() / 1000) {
+    constexpr int kMaxRetryAfterSeconds = std::numeric_limits<int>::max() / 1000;
+    if (ok && val > 0.0 && val <= kMaxRetryAfterSeconds) {
         return static_cast<int>(std::ceil(val));
     }
     return 0;

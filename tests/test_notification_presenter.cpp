@@ -72,6 +72,13 @@ public:
         setHasAudioInputDevice(true);
     }
 
+    void startRecording() override { setRecording(true); }
+
+    void stopRecording() override {
+        setRecording(false);
+        emit recordingFinished(QByteArray("RIFFfakeWavData"));
+    }
+
     void triggerDeviceDisconnected(const QString& deviceName, const QString& fallbackDeviceName) {
         emit audioInputDeviceDisconnected(deviceName, fallbackDeviceName);
     }
