@@ -12,58 +12,6 @@ Item {
     implicitHeight: contentColumn.implicitHeight
 
     ListModel {
-        id: sarvamLanguagesModel
-        ListElement {
-            name: "Auto-detect (Default)"
-            code: "auto"
-        }
-        ListElement {
-            name: "English (India) (en-IN)"
-            code: "en-IN"
-        }
-        ListElement {
-            name: "Hindi (hi-IN)"
-            code: "hi-IN"
-        }
-        ListElement {
-            name: "Bengali (bn-IN)"
-            code: "bn-IN"
-        }
-        ListElement {
-            name: "Gujarati (gu-IN)"
-            code: "gu-IN"
-        }
-        ListElement {
-            name: "Kannada (kn-IN)"
-            code: "kn-IN"
-        }
-        ListElement {
-            name: "Malayalam (ml-IN)"
-            code: "ml-IN"
-        }
-        ListElement {
-            name: "Marathi (mr-IN)"
-            code: "mr-IN"
-        }
-        ListElement {
-            name: "Odia (od-IN)"
-            code: "od-IN"
-        }
-        ListElement {
-            name: "Punjabi (pa-IN)"
-            code: "pa-IN"
-        }
-        ListElement {
-            name: "Tamil (ta-IN)"
-            code: "ta-IN"
-        }
-        ListElement {
-            name: "Telugu (te-IN)"
-            code: "te-IN"
-        }
-    }
-
-    ListModel {
         id: sarvamModesModel
         ListElement {
             name: "Transcribe (Native Indic script)"
@@ -126,7 +74,8 @@ Item {
 
             PreferenceRow {
                 title: qsTr("Spoken Language")
-                description: qsTr("Select the spoken language or use Auto-detect.")
+                description: qsTr(
+                                 "Auto-detect covers 11 languages. Select other languages explicitly. Recognition quality may vary.")
                 layoutVertical: true
 
                 StyledComboBox {
@@ -134,7 +83,7 @@ Item {
                     Layout.fillWidth: true
                     textRole: "name"
                     valueRole: "code"
-                    model: sarvamLanguagesModel
+                    model: AppSettings.sarvamLanguages
                     currentIndex: {
                         const idx = indexOfValue(AppSettings.sarvamLanguage);
                         return idx >= 0 ? idx : 0;

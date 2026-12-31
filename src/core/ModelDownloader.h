@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QObject>
@@ -9,7 +10,7 @@
 
 #include <memory>
 
-class QFile;
+class QSaveFile;
 class QNetworkReply;
 
 class ModelDownloader : public QObject {
@@ -21,8 +22,7 @@ public:
 
     // Provide raw SHA-256 bytes for hash-based validation.
     bool startDownload(const QString& modelId, const QString& modelName, const QString& downloadUrl,
-                       const QString& destinationPath, qint64 expectedSizeBytes = 0,
-                       const QByteArray& expectedSha256 = {});
+                       const QString& destinationPath, qint64 expectedSizeBytes, const QByteArray& expectedSha256);
     void cancelDownload(const QString& modelId = QString());
 
     bool isDownloadingAny() const;
@@ -45,19 +45,20 @@ signals:
 
 private:
     void onDownloadReadyRead();
+    bool writePendingData();
     void onDownloadProgress(qint64 bytesReceived, qint64 bytesTotal);
     void onDownloadFinished();
 
     void setLastError(const QString& error);
-    void cleanupActiveDownload(bool removePartFile);
+    void cleanupActiveDownload();
 
     QNetworkAccessManager m_nam;
     QPointer<QNetworkReply> m_currentReply;
-    std::unique_ptr<QFile> m_partFile;
+    std::unique_ptr<QSaveFile> m_partFile;
+    QCryptographicHash m_hash {QCryptographicHash::Sha256};
+    qint64 m_bytesWritten = 0;
     QString m_downloadingModelId;
     QString m_downloadingModelName;
-    QString m_destinationPath;
-    QString m_partFilePath;
     qint64 m_expectedSizeBytes = 0;
     QByteArray m_expectedSha256;
     QString m_downloadAbortReason;

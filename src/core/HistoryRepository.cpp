@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLockFile>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
 
@@ -39,36 +40,27 @@ QString HistoryRepository::effectiveFilePath() const {
     return m_customFilePath.isEmpty() ? defaultHistoryFilePath() : m_customFilePath;
 }
 
-QList<HistoryRecord> HistoryRepository::loadRecords() const {
-    const QString path = effectiveFilePath();
-    QLockFile lock(path + u".lock"_s);
-    lock.setStaleLockTime(5000);
-    const bool locked = lock.tryLock(2000);
+namespace {
+constexpr auto ownerOnly = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
 
+QJsonDocument readHistory(const QString& path) {
+    if (QFileInfo(path).isSymLink()) {
+        return {};
+    }
     QFile file(path);
-    if (file.exists()) {
-        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (!file.exists()) {
+        return QJsonDocument(QJsonArray {});
     }
     if (!file.open(QIODevice::ReadOnly)) {
-        if (locked) {
-            lock.unlock();
-        }
         return {};
     }
+    file.setPermissions(ownerOnly);
+    const auto data = file.readAll();
+    return file.error() == QFileDevice::NoError ? QJsonDocument::fromJson(data) : QJsonDocument {};
+}
 
-    const QByteArray data = file.readAll();
-    file.close();
-    if (locked) {
-        lock.unlock();
-    }
-
-    const QJsonDocument doc = QJsonDocument::fromJson(data);
-    if (!doc.isArray()) {
-        return {};
-    }
-
+QList<HistoryRecord> parseRecords(const QJsonArray& arr) {
     QList<HistoryRecord> records;
-    const QJsonArray arr = doc.array();
     records.reserve(arr.size());
     for (const auto val : arr) {
         if (!val.isObject()) {
@@ -94,35 +86,43 @@ QList<HistoryRecord> HistoryRepository::loadRecords() const {
     return records;
 }
 
+bool prepareDirectory(const QString& path) {
+    const auto dir = QFileInfo(path).absolutePath();
+    if (QDir(dir).exists() && path != HistoryRepository::defaultHistoryFilePath()) {
+        return true;
+    }
+    return QDir().mkpath(dir) && QFile::setPermissions(dir, ownerOnly | QFileDevice::ExeOwner);
+}
+
+bool writeHistory(const QString& path, const QList<HistoryRecord>& records) {
+    if (QFileInfo(path).isSymLink()) {
+        return false;
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(ownerOnly)) {
+        return false;
+    }
+    QJsonArray arr;
+    for (const auto& rec : records) {
+        QJsonObject obj;
+        obj[u"id"_s] = rec.id.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : rec.id;
+        obj[u"timestamp"_s] = rec.timestamp.isValid() ? rec.timestamp.toString(Qt::ISODate)
+                                                      : QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+        obj[u"text"_s] = rec.text;
+        arr.append(obj);
+    }
+    const auto bytes = QJsonDocument(arr).toJson(QJsonDocument::Compact);
+    return file.write(bytes) == bytes.size() && file.commit();
+}
+} // namespace
+
+QList<HistoryRecord> HistoryRepository::loadRecords() const {
+    return parseRecords(readHistory(effectiveFilePath()).array());
+}
+
 QString HistoryRepository::loadRecordsJson() const {
-    const QString path = effectiveFilePath();
-    QLockFile lock(path + u".lock"_s);
-    lock.setStaleLockTime(5000);
-    const bool locked = lock.tryLock(2000);
-
-    QFile file(path);
-    if (file.exists()) {
-        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    }
-    if (!file.open(QIODevice::ReadOnly)) {
-        if (locked) {
-            lock.unlock();
-        }
-        return u"[]"_s;
-    }
-
-    const QByteArray data = file.readAll();
-    file.close();
-    if (locked) {
-        lock.unlock();
-    }
-
-    const QJsonDocument doc = QJsonDocument::fromJson(data);
-    if (!doc.isArray()) {
-        return u"[]"_s;
-    }
-
-    return QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
+    const auto doc = readHistory(effectiveFilePath());
+    return doc.isArray() ? QString::fromUtf8(doc.toJson(QJsonDocument::Compact)) : u"[]"_s;
 }
 
 bool HistoryRepository::appendRecord(const QString& text) {
@@ -142,75 +142,44 @@ bool HistoryRepository::appendRecord(const HistoryRecord& record) {
         return false;
     }
 
-    QList<HistoryRecord> records = loadRecords();
+    const QString path = effectiveFilePath();
+    QLockFile lock(path + u".lock"_s);
+    if (!prepareDirectory(path) || !lock.tryLock()) {
+        return false;
+    }
+    const auto doc = readHistory(path);
+    if (!doc.isArray()) {
+        return false;
+    }
+    auto records = parseRecords(doc.array());
     records.prepend(record);
     while (records.size() > kMaxHistoryRecords) {
         records.removeLast();
     }
 
-    const bool ok = saveRecords(records);
-    if (ok) {
-        emit historyChanged();
+    if (!writeHistory(path, records)) {
+        return false;
     }
-    return ok;
+    lock.unlock();
+    emit historyChanged();
+    return true;
 }
 
 bool HistoryRepository::saveRecords(const QList<HistoryRecord>& records) {
     const QString path = effectiveFilePath();
-    const QString dirPath = QFileInfo(path).absolutePath();
-    QDir().mkpath(dirPath);
-    QFile::setPermissions(dirPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
-
     QLockFile lock(path + u".lock"_s);
-    lock.setStaleLockTime(5000);
-    const bool locked = lock.tryLock(2000);
-
-    QFile file(path);
-    if (file.exists()) {
-        file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-    }
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        if (locked) {
-            lock.unlock();
-        }
-        return false;
-    }
-    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
-
-    QJsonArray arr;
-    for (const auto& rec : records) {
-        QJsonObject obj;
-        obj[u"id"_s] = rec.id.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : rec.id;
-        obj[u"timestamp"_s] = rec.timestamp.isValid() ? rec.timestamp.toString(Qt::ISODate)
-                                                      : QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-        obj[u"text"_s] = rec.text;
-        arr.append(obj);
-    }
-    file.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
-    file.close();
-
-    if (locked) {
-        lock.unlock();
-    }
-    return true;
+    return prepareDirectory(path) && lock.tryLock() && writeHistory(path, records);
 }
 
-void HistoryRepository::clearHistory() {
+bool HistoryRepository::clearHistory() {
     const QString path = effectiveFilePath();
-    const QString dirPath = QFileInfo(path).absolutePath();
-    if (QDir(dirPath).exists()) {
+    if (QFileInfo(path).dir().exists()) {
         QLockFile lock(path + u".lock"_s);
-        lock.setStaleLockTime(5000);
-        const bool locked = lock.tryLock(2000);
-        if (QFile::exists(path)) {
-            QFile::remove(path);
+        if (!lock.tryLock() || ((QFile::exists(path) || QFileInfo(path).isSymLink()) && !QFile::remove(path))) {
+            return false;
         }
-        if (locked) {
-            lock.unlock();
-        }
-    } else if (QFile::exists(path)) {
-        QFile::remove(path);
     }
     emit historyCleared();
     emit historyChanged();
+    return true;
 }

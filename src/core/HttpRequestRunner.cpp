@@ -1,5 +1,7 @@
 #include "HttpRequestRunner.h"
 
+#include <QElapsedTimer>
+
 bool RequestPolicy::isTransientError(const CloudApiResponse& res) const {
     if (res.isSuccess) {
         return false;
@@ -41,11 +43,17 @@ int RequestPolicy::calculateRetryDelayMs(const CloudApiResponse& res) const {
 }
 
 HttpRequestRunner::HttpRequestRunner(RequestPolicy policy)
-    : m_policy(policy) { }
+    : m_policy(policy) {
+    m_retryTimer.setSingleShot(true);
+    m_retryTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_retryTimer, &QTimer::timeout, this, &HttpRequestRunner::retryRequested);
+}
 
 HttpRequestRunner::~HttpRequestRunner() {
     if (m_currentReply) {
+        m_currentReply->disconnect(this);
         m_currentReply->abort();
+        m_currentReply->deleteLater();
     }
 }
 
@@ -73,34 +81,56 @@ void HttpRequestRunner::setPolicy(const RequestPolicy& policy) noexcept {
     m_policy = policy;
 }
 
-void HttpRequestRunner::setBusy(bool busy) noexcept {
-    m_busy = busy;
+void HttpRequestRunner::setBusy(bool busy) {
+    if (m_busy != busy) {
+        m_busy = busy;
+        emit busyChanged();
+    }
 }
 
-void HttpRequestRunner::setCurrentReply(QNetworkReply* reply) {
+void HttpRequestRunner::trackReply(QNetworkReply* reply) {
     m_currentReply = reply;
+    QElapsedTimer timer;
+    timer.start();
+    connect(reply, &QNetworkReply::finished, this, [this, reply, timer]() {
+        reply->deleteLater();
+        if (reply != m_currentReply || m_cancelled) {
+            return;
+        }
+        m_currentReply = nullptr;
+        const auto response = CloudResponseParser::parseReply(reply, timer.elapsed());
+        if (shouldRetry(response)) {
+            incrementRetryCount();
+            m_retryTimer.start(calculateRetryDelayMs(response));
+            return;
+        }
+        emit responseReady(response);
+    });
 }
 
 void HttpRequestRunner::prepareNewRequest() {
+    m_retryTimer.stop();
     m_cancelled = false;
     m_retryCount = 0;
-    m_busy = true;
+    setBusy(true);
 }
 
 void HttpRequestRunner::reset() {
+    m_retryTimer.stop();
     m_retryCount = 0;
     m_currentReply = nullptr;
-    m_busy = false;
+    setBusy(false);
 }
 
 void HttpRequestRunner::cancel() {
     m_cancelled = true;
     if (m_currentReply) {
-        m_currentReply->abort();
+        // abort() can synchronously emit finished().
+        auto* reply = m_currentReply.data();
         m_currentReply = nullptr;
+        reply->abort();
     }
-    m_retryCount = 0;
-    m_busy = false;
+    reset();
 }
 
 bool HttpRequestRunner::shouldRetry(const CloudApiResponse& res) const {

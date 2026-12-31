@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbstractCloudSttClient.h"
+#include "HttpRequestRunner.h"
 
 #include <QByteArray>
 #include <QPointer>
@@ -10,7 +11,7 @@
 
 class ApiKeyStore;
 class QNetworkAccessManager;
-class QNetworkReply;
+class QHttpMultiPart;
 class QTimer;
 class SettingsManager;
 struct CloudApiResponse;
@@ -63,19 +64,20 @@ signals:
     void apiKeyChanged();
 
 protected:
+    static QStringList vocabularyTerms(const QString& vocabulary);
     void onApiKeySetChanged();
     virtual void sendTranscribeRequest() = 0;
     virtual bool parseTranscript(const CloudApiResponse& res, QString& outText) = 0;
-    virtual TranscriptionResult buildTranscriptionResult(const QString& text) const;
+    void postRequest(QNetworkRequest request, QHttpMultiPart* parts);
+    void postRequest(QNetworkRequest request, const QByteArray& payload);
+    void prepareRequest(QNetworkRequest& request) const;
+    void dispatch();
     virtual ErrorCategory classifyError(const CloudApiResponse& res, QString& outMessage);
     void handleApiResponse(const CloudApiResponse& res);
 
-    bool shouldRetry(const CloudApiResponse& res) const;
-    static int calculateRetryDelayMs(const CloudApiResponse& res);
     static ErrorCategory classifyCommonError(const CloudApiResponse& res, QString& outMessage,
                                              const QString& providerDisplayName);
 
-    void setBusy(bool busy);
     void setLastError(const QString& error, ErrorCategory category = ErrorCategory::GeneralError);
     void setErrorCategory(ErrorCategory category);
     void setRetrySecondsRemaining(int seconds);
@@ -85,22 +87,16 @@ protected:
     bool m_ownsKeyStore = false;
 
     QNetworkAccessManager* m_nam = nullptr;
-    QPointer<QNetworkReply> m_currentReply;
+    HttpRequestRunner m_requestRunner;
+    std::chrono::milliseconds m_transferTimeout;
     QTimer* m_retryCountdownTimer = nullptr;
-    QTimer* m_retryTimer = nullptr;
 
     QByteArray m_lastWavData;
     QString m_lastError;
     TranscriptionResult m_lastResult;
     ErrorCategory m_errorCategory = ErrorCategory::None;
     int m_retrySecondsRemaining = 0;
-    int m_retryCount = 0;
-    bool m_busy = false;
-    bool m_cancelled = false;
+    TranscriptionResult m_dispatchedResult;
     QString m_providerLogName;
     QString m_providerDisplayName;
-
-    static constexpr int kMaxRetries = 1;
-    static constexpr int kDefaultDelayMs = 1000;
-    static constexpr int kMaxTransientRetryAfterSec = 3;
 };

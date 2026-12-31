@@ -6,7 +6,7 @@
 
 Voice typing for Wayland. Press a shortcut, speak, and your words appear directly in the active input field.
 
-Offline transcription runs locally on your device. Audio stays private. You can also connect cloud providers like Groq or Google Gemini for online transcription.
+Offline dictation keeps audio on your device. Cloud dictation sends recordings to the provider you choose.
 
 <p align="center">
   <img src="assets/screenshots/Tattle-Screenshots-1.png" alt="Tattle main dictation window" width="800" />
@@ -38,15 +38,15 @@ Offline transcription runs locally on your device. Audio stays private. You can 
 
 - **Text injection.** Injects transcribed text into the focused input field of any application using a background helper daemon, and restores your clipboard.
 - **Push-to-talk and toggle.** Hold a key to record and release to transcribe, or use toggle shortcuts.
-- **Private and offline.** Runs speech models directly on your device. Audio never leaves your computer.
-- **Local model architectures.** Runs Whisper (Tiny to Large v3 Turbo), Moonshine, and Parakeet TDT models locally in quantized GGUF format.
+- **Offline dictation.** Transcribes locally and can clean up English text on-device.
+- **Local model architectures.** Choose from Whisper, Moonshine, Parakeet TDT, Cohere Transcribe and, in supported builds, TinyASR.
 - **Hardware acceleration.** Runs local models on Vulkan-capable GPUs with automatic CPU fallback.
-- **Cloud providers.** Connects to Groq or Google Gemini for cloud transcription.
-- **Automatic offline fallback.** Switches to your local model when the internet disconnects, then returns to cloud when the connection restores.
+- **Cloud providers.** Connects to Groq, Google Gemini, Meta Musa or Sarvam AI.
+- **Offline fallback.** Notifications offer to switch to an installed model when connectivity is lost and back to cloud when it returns.
 - **System notifications.** Alerts you when recording limits are reached, the microphone disconnects, a model fails to load, or transcription errors occur.
 - **Desktop shortcuts and tray.** Control recording with global shortcuts, system tray controls, or CLI commands.
 - **Audio feedback.** Plays a chime when recording starts and finishes.
-- **Secure credentials.** Stores API keys in your system keyring (GNOME Keyring, KWallet, or Secret Service), with fallback to a local configuration file if the keyring service is unavailable.
+- **API key storage.** Tattle uses your system keyring. If a keyring write fails, it saves the key in a local configuration file in plain text.
 
 ---
 
@@ -138,8 +138,10 @@ The `tattle` binary supports command-line actions for scripting and window manag
 
 ### 1. Configure speech engine
 Open **Settings** in Tattle:
-- **Offline (default):** Download a speech model under **Offline Dictation**.
-- **Cloud:** Select Groq or Google Gemini under **Cloud Settings**, enter your API key, and choose a model. Keys are stored in the system keyring with local file fallback.
+- **Offline.** Download and select a model under **Offline Dictation**. For multilingual Whisper, load the model to see its language choices.
+- **Cloud.** Select a provider under **Cloud Settings**, enter your API key, and choose a model. Optional Groq cleanup sends eligible cloud transcripts to Groq, even if another provider transcribed the recording.
+
+Recordings stop after five minutes or at the active model’s shorter limit. For example, Sarvam Dictate accepts up to 30 seconds. See [speech model capabilities and recovery](ARCHITECTURE.md) for details.
 
 ### 2. Set shortcut
 - **Plasma 6, GNOME 48+:** Approve the portal shortcut prompt on first start. Supports toggle and push-to-talk.

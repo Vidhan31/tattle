@@ -2,6 +2,8 @@
 
 #include <QObject>
 #include <QString>
+#include <QVariantList>
+#include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
 class QQmlEngine;
@@ -33,9 +35,9 @@ class AppSettings : public QObject {
 
     Q_PROPERTY(QString sarvamApiKey READ sarvamApiKey WRITE setSarvamApiKey NOTIFY sarvamApiKeyChanged FINAL)
     Q_PROPERTY(QString sarvamModel READ sarvamModel WRITE setSarvamModel NOTIFY sarvamModelChanged FINAL)
+    Q_PROPERTY(QVariantList sarvamLanguages READ sarvamLanguages CONSTANT FINAL)
     Q_PROPERTY(QString sarvamLanguage READ sarvamLanguage WRITE setSarvamLanguage NOTIFY sarvamLanguageChanged FINAL)
-    Q_PROPERTY(QString tinyAsrLanguage READ tinyAsrLanguage WRITE setTinyAsrLanguage NOTIFY tinyAsrLanguageChanged FINAL)
-    Q_PROPERTY(QString cohereLanguage READ cohereLanguage WRITE setCohereLanguage NOTIFY cohereLanguageChanged FINAL)
+    Q_PROPERTY(QVariantMap offlineLanguages READ offlineLanguages NOTIFY offlineLanguagesChanged FINAL)
     Q_PROPERTY(QString cohereTranscriptStyle READ cohereTranscriptStyle WRITE setCohereTranscriptStyle NOTIFY cohereTranscriptStyleChanged FINAL)
     Q_PROPERTY(QString sarvamMode READ sarvamMode WRITE setSarvamMode NOTIFY sarvamModeChanged FINAL)
     Q_PROPERTY(QString sarvamStylePreset READ sarvamStylePreset WRITE setSarvamStylePreset NOTIFY sarvamStylePresetChanged FINAL)
@@ -91,12 +93,11 @@ public:
     void setSarvamApiKey(const QString& key);
     [[nodiscard]] QString sarvamModel() const;
     void setSarvamModel(const QString& model);
+    [[nodiscard]] QVariantList sarvamLanguages() const;
     [[nodiscard]] QString sarvamLanguage() const;
     void setSarvamLanguage(const QString& language);
-    [[nodiscard]] QString tinyAsrLanguage() const;
-    void setTinyAsrLanguage(const QString& language);
-    [[nodiscard]] QString cohereLanguage() const;
-    void setCohereLanguage(const QString& language);
+    [[nodiscard]] QVariantMap offlineLanguages() const;
+    Q_INVOKABLE void setOfflineLanguage(const QString& key, const QString& language);
     [[nodiscard]] QString cohereTranscriptStyle() const;
     void setCohereTranscriptStyle(const QString& style);
     [[nodiscard]] QString sarvamMode() const;
@@ -154,8 +155,7 @@ signals:
     void sarvamApiKeyChanged();
     void sarvamModelChanged();
     void sarvamLanguageChanged();
-    void tinyAsrLanguageChanged();
-    void cohereLanguageChanged();
+    void offlineLanguagesChanged();
     void cohereTranscriptStyleChanged();
     void sarvamModeChanged();
     void sarvamStylePresetChanged();
@@ -204,8 +204,7 @@ private:
     QString m_metaMusaKeywords;
     QString m_sarvamModel;
     QString m_sarvamLanguage;
-    QString m_tinyAsrLanguage;
-    QString m_cohereLanguage;
+    QVariantMap m_offlineLanguages;
     QString m_cohereTranscriptStyle;
     QString m_sarvamMode;
     QString m_sarvamStylePreset;

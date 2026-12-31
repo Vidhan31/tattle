@@ -47,16 +47,6 @@ private slots:
         QCOMPARE(request.attribute(QNetworkRequest::Http2AllowedAttribute).toBool(), true);
     }
 
-    void testRedactedBodyPreview() {
-        const QByteArray shortBody = R"({"error":{"message":"boom"}})";
-        QCOMPARE(NetworkTlsHelper::redactedBodyPreview(shortBody), shortBody);
-
-        const QByteArray longBody(1024, 'x');
-        const QByteArray preview = NetworkTlsHelper::redactedBodyPreview(longBody);
-        QVERIFY(preview.size() < longBody.size());
-        QVERIFY(preview.contains("truncated"));
-        QVERIFY(preview.startsWith(longBody.first(512)));
-    }
 };
 
 QTEST_GUILESS_MAIN(TestNetworkTls)

@@ -46,6 +46,7 @@ Item {
 
                 StyledComboBox {
                     id: providerCombo
+                    enabled: !DaemonClient.connected || (!DaemonClient.isBusy && !DaemonClient.recording)
                     Layout.preferredWidth: 220
                     textRole: "name"
                     valueRole: "providerId"

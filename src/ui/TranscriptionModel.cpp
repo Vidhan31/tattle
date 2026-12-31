@@ -223,10 +223,11 @@ void TranscriptionModel::addRecord(const QString& text) {
 }
 
 void TranscriptionModel::clearAll() {
-    m_sourceModel.clearAll();
     auto* client = DaemonClient::instance();
     if (client && client->isConnected()) {
         client->clearHistory();
+    } else {
+        m_sourceModel.clearAll();
     }
 }
 

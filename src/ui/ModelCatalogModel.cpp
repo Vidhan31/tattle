@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QStandardPaths>
 
 #include <utility>
@@ -87,6 +88,22 @@ QVariant ModelCatalogModel::data(const QModelIndex& index, int role) const {
             return item.speedFormatted;
         case InstalledSizeFormattedRole:
             return item.installedSizeFormatted;
+        case SupportsTranscriptStyleRole:
+            return item.supportsTranscriptStyle;
+        case LanguageSettingRole:
+            return item.languageSetting;
+        case LanguageOptionsRole: {
+            QVariantList options;
+            if (!item.languageHints.isEmpty()) {
+                options.append(QVariantMap {{u"name"_s, tr("Auto-detect")}, {u"code"_s, u"auto"_s}});
+            }
+            for (const QString& code : item.languageHints) {
+                const auto language = QLocale::codeToLanguage(code);
+                const QString label = language == QLocale::AnyLanguage ? code : QLocale::languageToString(language);
+                options.append(QVariantMap {{u"name"_s, label}, {u"code"_s, code}});
+            }
+            return options;
+        }
         case CanDeleteRole:
             return item.canDelete;
         default:
@@ -111,6 +128,9 @@ QHash<int, QByteArray> ModelCatalogModel::roleNames() const {
             {TotalBytesRole, "totalBytes"},
             {SpeedFormattedRole, "speedFormatted"},
             {InstalledSizeFormattedRole, "installedSizeFormatted"},
+            {LanguageSettingRole, "languageSetting"},
+            {LanguageOptionsRole, "languageOptions"},
+            {SupportsTranscriptStyleRole, "supportsTranscriptStyle"},
             {CanDeleteRole, "canDelete"}};
 }
 
@@ -329,6 +349,9 @@ void ModelCatalogModel::applyCatalogJson(const QString& json) {
             item.totalBytes = static_cast<qint64>(object.value(u"totalBytes"_s).toDouble());
             item.speedFormatted = object.value(u"speedFormatted"_s).toString();
             item.installedSizeFormatted = object.value(u"installedSizeFormatted"_s).toString();
+            item.languageSetting = object.value(u"languageSetting"_s).toString();
+            item.languageHints = object.value(u"languageHints"_s).toVariant().toStringList();
+            item.supportsTranscriptStyle = object.value(u"supportsTranscriptStyle"_s).toBool();
             item.canDelete = object.value(u"canDelete"_s).toBool();
             items.append(item);
         }
@@ -449,6 +472,15 @@ QList<int> ModelCatalogModel::changedRoles(const CatalogItem& previous, const Ca
     }
     if (previous.description != current.description) {
         roles.append(DescriptionRole);
+    }
+    if (previous.languageSetting != current.languageSetting) {
+        roles.append(LanguageSettingRole);
+    }
+    if (previous.languageHints != current.languageHints) {
+        roles.append(LanguageOptionsRole);
+    }
+    if (previous.supportsTranscriptStyle != current.supportsTranscriptStyle) {
+        roles.append(SupportsTranscriptStyleRole);
     }
     if (previous.isInstalled != current.isInstalled) {
         roles.append(IsInstalledRole);

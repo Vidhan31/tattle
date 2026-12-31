@@ -11,6 +11,10 @@
 #include <QTest>
 
 #include "common/SettingsKeys.h"
+#include "ModelService.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "TranscribeModelManager.h"
 #include "TranscribeSttClient.h"
 #include "TranscribeWorker.h"
@@ -367,6 +371,15 @@ private slots:
                                   Q_ARG(bool, true), Q_ARG(QString, QString()), Q_ARG(QString, u"CPU"_s));
         QVERIFY(client.isModelLoaded());
         QCOMPARE(client.loadedModelPath(), modelFile);
+        client.loadModel(modelFile);
+        const auto nextId = spy.last().at(0).toULongLong();
+        const OfflineCapabilities limited {.maxAudioMs = 47500};
+        QVERIFY(QMetaObject::invokeMethod(&client, "onWorkerModelLoaded", Q_ARG(uint64_t, nextId),
+                                          Q_ARG(QString, modelFile), Q_ARG(bool, true), Q_ARG(QString, QString()),
+                                          Q_ARG(QString, u"CPU"_s), Q_ARG(OfflineCapabilities, limited)));
+        QCOMPARE(client.maxAudioDuration().value_or(std::chrono::milliseconds(0)), std::chrono::milliseconds(47500));
+        client.unloadModel();
+        QVERIFY(!client.maxAudioDuration().has_value());
     }
 
     void testFailedLoadDoesNotRepeatForever() {
@@ -485,7 +498,8 @@ private slots:
         QVERIFY(tempDir.isValid());
         const QString coherePath = tempDir.path() + u"/cohere-transcribe-2.0-nano-Q8_0.gguf"_s;
         const QString whisperPath = tempDir.path() + u"/whisper-tiny.en-Q8_0.gguf"_s;
-        for (const QString& path : {coherePath, whisperPath}) {
+        const QString multilingualPath = tempDir.filePath(u"whisper-tiny-Q8_0.gguf"_s);
+        for (const QString& path : {coherePath, whisperPath, multilingualPath}) {
             QFile f(path);
             QVERIFY(f.open(QIODevice::WriteOnly));
             f.write("GGUFmock");
@@ -500,17 +514,18 @@ private slots:
         TranscribeSttClient client;
         client.setModelManager(&manager);
 
-        const auto markLoaded = [&](const QString& path) {
+        const auto markLoaded = [&](const QString& path, const OfflineCapabilities& capabilities) {
             QSignalSpy loadSpy(&client, &TranscribeSttClient::requestLoadModel);
             client.loadModel(path);
             QCOMPARE(loadSpy.count(), 1);
             const uint64_t loadId = loadSpy.first().at(0).toULongLong();
             QMetaObject::invokeMethod(&client, "onWorkerModelLoaded", Q_ARG(uint64_t, loadId), Q_ARG(QString, path),
-                                      Q_ARG(bool, true), Q_ARG(QString, QString()), Q_ARG(QString, u"CPU"_s));
+                                      Q_ARG(bool, true), Q_ARG(QString, QString()), Q_ARG(QString, u"CPU"_s),
+                                      Q_ARG(OfflineCapabilities, capabilities));
             QVERIFY(client.isReady());
         };
 
-        markLoaded(coherePath);
+        markLoaded(coherePath, {.languages = {u"en"_s, u"fr"_s}, .supportsTranscriptStyle = true});
 
         const QByteArray wav = createWav(16000, 1, 16, 1, QByteArray(3200, 0));
         QSignalSpy reqSpy(&client, &TranscribeSttClient::requestTranscribe);
@@ -580,6 +595,8 @@ private slots:
         QCOMPARE(unsupportedLang.language, QString());
         QCOMPARE(unsupportedLang.languageSource, TranscriptionResult::LanguageSource::Unknown);
         QVERIFY(!unsupportedLang.alreadyFormatted);
+        const auto absent = runCase(u"de"_s, u"clean"_s, {}, u"clean"_s, u"hello"_s);
+        QCOMPARE(absent.languageSource, TranscriptionResult::LanguageSource::Unknown);
 
         // Stale completion from an older request ID must be ignored.
         readySpy.clear();
@@ -593,7 +610,7 @@ private slots:
 
         // Switching from Cohere Clean (en) to Whisper English-only must reset Cohere dispatch flags.
         manager.setSelectedModelId(u"whisper-tiny.en"_s);
-        markLoaded(whisperPath);
+        markLoaded(whisperPath, {});
         reqSpy.clear();
         readySpy.clear();
         client.transcribe(wav);
@@ -607,6 +624,29 @@ private slots:
         QCOMPARE(whisperRes.language, u"en"_s);
         QCOMPARE(whisperRes.languageSource, TranscriptionResult::LanguageSource::ModelEnglishOnly);
         QVERIFY(!whisperRes.alreadyFormatted);
+
+        manager.setSelectedModelId(u"whisper-tiny"_s);
+        markLoaded(multilingualPath, {.languages = {u"en"_s, u"hi"_s}});
+        ModelService service;
+        service.setModelManager(&manager);
+        service.setTranscribeClient(&client);
+        const auto catalog = QJsonDocument::fromJson(service.modelCatalogJson().toUtf8()).array();
+        QStringList options;
+        for (const auto& entry : catalog) {
+            const auto model = entry.toObject();
+            if (model.value(u"isSelected"_s).toBool()) {
+                options = model.value(u"languageHints"_s).toVariant().toStringList();
+            }
+        }
+        QCOMPARE(options, QStringList({u"en"_s, u"hi"_s}));
+        QSettings().setValue(u"Transcribe/WhisperLanguage"_s, u"hi"_s);
+        reqSpy.clear();
+        client.transcribe(wav);
+        QCOMPARE(reqSpy.count(), 1);
+        QCOMPARE(reqSpy.first().at(2).toString(), u"hi"_s);
+        QVERIFY(reqSpy.first().at(4).toString().isEmpty());
+        client.cancel();
+        QSettings().remove(u"Transcribe/WhisperLanguage"_s);
     }
 };
 

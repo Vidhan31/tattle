@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AbstractOfflineSttClient.h"
+#include "TranscribeWorker.h"
 
 #include <QObject>
 #include <QPointer>
@@ -9,8 +10,8 @@
 
 #include <cstdint>
 
-class TranscribeWorker;
 class TranscribeModelManager;
+struct TranscribeModelItem;
 
 class TranscribeSttClient : public AbstractOfflineSttClient {
     Q_OBJECT
@@ -42,6 +43,8 @@ public:
     TranscriptionResult lastTranscriptionResult() const override;
     static bool isVulkanSupported();
 
+    std::optional<std::chrono::milliseconds> maxAudioDuration() const override;
+    [[nodiscard]] OfflineCapabilities capabilitiesFor(const TranscribeModelItem& item) const;
     bool isReady() const override;
     bool isBusy() const override;
     [[nodiscard]] bool isActive() const noexcept { return m_active; }
@@ -65,7 +68,8 @@ signals:
 
 private:
     Q_INVOKABLE void onWorkerModelLoaded(uint64_t loadRequestId, const QString& modelPath, bool success,
-                                         const QString& error, const QString& activeDevice);
+                                         const QString& error, const QString& activeDevice,
+                                         const OfflineCapabilities& capabilities = {});
     Q_INVOKABLE void onWorkerModelUnloaded(uint64_t unloadRequestId = 0);
     Q_INVOKABLE void onWorkerTranscriptionFinished(uint64_t requestId, const QString& text,
                                                    const QString& detectedLanguage = QString());
@@ -90,6 +94,7 @@ private:
     bool m_modelLoaded = false;
     bool m_busy = false;
     bool m_explicitlyUnloaded = false;
+    OfflineCapabilities m_capabilities;
     QString m_loadedModelPath;
     QString m_computeDevice;
     QString m_lastError;

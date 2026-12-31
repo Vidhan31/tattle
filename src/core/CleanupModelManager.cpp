@@ -2,20 +2,14 @@
 
 #include "LoggingCategories.h"
 
-#include "ModelDownloader.h"
-
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QHttpHeaders>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
-#include <QUrl>
 
 #ifdef TATTLE_HAS_LIBARCHIVE
 #include <archive.h>
@@ -66,11 +60,28 @@ bool isSafeRelativeMemberPath(const QString& path) {
 CleanupModelManager::CleanupModelManager(QObject* parent)
     : QObject(parent) {
     m_modelsRootDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + u"/models"_s;
+    connect(&m_downloader, &ModelDownloader::downloadProgressChanged, this, [this](const QString&, qreal progress) {
+        m_progress = progress;
+        emit downloadProgressChanged();
+    });
+    connect(&m_downloader, &ModelDownloader::downloadFinished, this,
+            [this](const QString&, bool downloaded, const QString& error) {
+                QString message = error;
+                const bool installed = downloaded && installArchiveAtomic(m_tempArchivePath, message);
+                if (downloaded) {
+                    QFile::remove(m_tempArchivePath);
+                }
+                m_progress = installed ? 1.0 : 0.0;
+                if (installed) {
+                    refreshStatus();
+                } else {
+                    setLastError(message);
+                }
+                emit downloadStateChanged();
+                emit downloadProgressChanged();
+                emit downloadFinished(installed, message);
+            });
     refreshStatus();
-}
-
-CleanupModelManager::~CleanupModelManager() {
-    cleanupTransfer(true);
 }
 
 QList<CleanupModelManager::ManifestMember> CleanupModelManager::pinnedMembers() {
@@ -124,7 +135,7 @@ bool CleanupModelManager::isInstalled() const {
 }
 
 bool CleanupModelManager::isDownloading() const {
-    return m_isDownloading;
+    return m_downloader.isDownloadingAny();
 }
 
 qreal CleanupModelManager::downloadProgress() const {
@@ -132,17 +143,16 @@ qreal CleanupModelManager::downloadProgress() const {
 }
 
 qint64 CleanupModelManager::bytesReceived() const {
-    return m_bytesReceived;
+    return m_downloader.downloadBytesReceived();
 }
 
 qint64 CleanupModelManager::totalBytes() const {
-    return m_totalBytes;
+    return kExpectedArchiveSizeBytes;
 }
 
 QString CleanupModelManager::downloadBytesFormatted() const {
-    if (m_totalBytes > 0 && m_isDownloading) {
-        return tr("%1 / %2").arg(ModelDownloader::formatBytes(m_bytesReceived),
-                                 ModelDownloader::formatBytes(m_totalBytes));
+    if (isDownloading()) {
+        return m_downloader.downloadBytesFormatted();
     }
     return ModelDownloader::formatBytes(kExpectedArchiveSizeBytes);
 }
@@ -433,7 +443,7 @@ bool CleanupModelManager::installArchiveAtomic(const QString& archivePath, QStri
 }
 
 bool CleanupModelManager::startDownload() {
-    if (m_isDownloading) {
+    if (isDownloading()) {
         return false;
     }
     setLastError({});
@@ -445,46 +455,25 @@ bool CleanupModelManager::startDownload() {
     }
 
     m_tempArchivePath = rootDir.filePath(u".download.zip.part"_s);
-    m_tempFile = std::make_unique<QFile>(m_tempArchivePath);
-    if (!m_tempFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        setLastError(tr("Failed to create temporary download file: %1").arg(m_tempFile->errorString()));
-        cleanupTransfer(false);
+    if (!m_downloader.startDownload(u"cleanup"_s, tr("Local cleanup model"), QString::fromLatin1(kDownloadUrl),
+                                    m_tempArchivePath, kExpectedArchiveSizeBytes,
+                                    QByteArray::fromHex(kExpectedArchiveSha256))) {
+        setLastError(m_downloader.lastError());
         return false;
     }
-
-    m_isDownloading = true;
-    m_progress = 0.0;
-    m_bytesReceived = 0;
-    m_totalBytes = kExpectedArchiveSizeBytes;
-    m_abortReason.clear();
     emit downloadStateChanged();
-    emit downloadProgressChanged();
-
-    QNetworkRequest request {QUrl(QString::fromLatin1(kDownloadUrl))};
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    QHttpHeaders headers;
-    headers.append(QHttpHeaders::WellKnownHeader::UserAgent, u"Tattle/1.0 (Linux; Wayland)"_s);
-    request.setHeaders(headers);
-
-    qCInfo(lcSpeech) << "CleanupModelManager: Starting verified download of HexCleanupTagger-3-onnx.zip";
-    m_reply = m_nam.get(request);
-    connect(m_reply, &QNetworkReply::readyRead, this, &CleanupModelManager::onReadyRead);
-    connect(m_reply, &QNetworkReply::downloadProgress, this, &CleanupModelManager::onDownloadProgress);
-    connect(m_reply, &QNetworkReply::finished, this, &CleanupModelManager::onDownloadFinished);
     return true;
 }
 
 void CleanupModelManager::cancelDownload() {
-    if (!m_isDownloading) {
-        return;
+    if (isDownloading()) {
+        m_downloader.cancelDownload();
+        emit downloadStateChanged();
     }
-    cleanupTransfer(true);
-    emit downloadStateChanged();
-    emit downloadProgressChanged();
 }
 
 bool CleanupModelManager::removeModel() {
-    if (m_isDownloading) {
+    if (isDownloading()) {
         cancelDownload();
     }
     const QString rootPath = cleanupRootDirectory();
@@ -504,122 +493,6 @@ bool CleanupModelManager::removeModel() {
 
 void CleanupModelManager::clearLastError() {
     setLastError({});
-}
-
-void CleanupModelManager::onReadyRead() {
-    if (!m_reply || !m_tempFile || !m_tempFile->isOpen()) {
-        return;
-    }
-    const QByteArray chunk = m_reply->readAll();
-    if (chunk.isEmpty()) {
-        return;
-    }
-    if (m_tempFile->size() + chunk.size() > kExpectedArchiveSizeBytes) {
-        m_abortReason = tr("Cleanup model download exceeded expected size.");
-        setLastError(m_abortReason);
-        m_reply->abort();
-        return;
-    }
-    if (m_tempFile->write(chunk) != chunk.size() || m_tempFile->error() != QFile::NoError) {
-        m_abortReason = tr("Failed writing cleanup model download: %1").arg(m_tempFile->errorString());
-        setLastError(m_abortReason);
-        m_reply->abort();
-    }
-}
-
-void CleanupModelManager::onDownloadProgress(qint64 received, qint64 total) {
-    if (!m_isDownloading) {
-        return;
-    }
-    if (received > kExpectedArchiveSizeBytes || total > kExpectedArchiveSizeBytes) {
-        m_abortReason = tr("Cleanup model download exceeded expected size.");
-        setLastError(m_abortReason);
-        if (m_reply) {
-            m_reply->abort();
-        }
-        return;
-    }
-    m_bytesReceived = received;
-    m_totalBytes = (total > 0) ? total : kExpectedArchiveSizeBytes;
-    if (m_totalBytes > 0) {
-        m_progress = static_cast<qreal>(received) / static_cast<qreal>(m_totalBytes);
-    }
-    emit downloadProgressChanged();
-}
-
-void CleanupModelManager::onDownloadFinished() {
-    if (!m_reply) {
-        return;
-    }
-    const QNetworkReply::NetworkError netErr = m_reply->error();
-    const int httpStatus = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QString netErrStr = m_reply->errorString();
-    const QString abortReason = m_abortReason;
-    const QString tempPath = m_tempArchivePath;
-
-    if (m_reply->isOpen() && m_reply->isReadable() && m_tempFile && m_tempFile->isOpen()) {
-        const QByteArray rem = m_reply->readAll();
-        if (!rem.isEmpty() && m_tempFile->size() + rem.size() <= kExpectedArchiveSizeBytes) {
-            m_tempFile->write(rem);
-        }
-    }
-
-    m_reply->disconnect(this);
-    m_reply->deleteLater();
-    m_reply = nullptr;
-    if (m_tempFile) {
-        m_tempFile->flush();
-        m_tempFile->close();
-        m_tempFile.reset();
-    }
-
-    bool ok = false;
-    QString errMsg;
-    if (!abortReason.isEmpty()) {
-        errMsg = abortReason;
-    } else if (netErr != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
-        errMsg = tr("Cleanup model download failed: %1")
-                     .arg(netErrStr.isEmpty() ? tr("HTTP %1").arg(httpStatus) : netErrStr);
-    } else {
-        ok = installArchiveAtomic(tempPath, errMsg);
-    }
-
-    cleanupTransfer(true);
-
-    if (ok) {
-        m_progress = 1.0;
-        refreshStatus();
-        emit downloadStateChanged();
-        emit downloadProgressChanged();
-        emit downloadFinished(true, QString());
-        return;
-    }
-
-    setLastError(errMsg);
-    emit downloadStateChanged();
-    emit downloadProgressChanged();
-    emit downloadFinished(false, errMsg);
-}
-
-void CleanupModelManager::cleanupTransfer(bool removeTempFile) {
-    if (m_reply) {
-        m_reply->disconnect(this);
-        m_reply->abort();
-        m_reply->deleteLater();
-        m_reply = nullptr;
-    }
-    if (m_tempFile) {
-        m_tempFile->close();
-        m_tempFile.reset();
-    }
-    if (removeTempFile && !m_tempArchivePath.isEmpty()) {
-        QFile::remove(m_tempArchivePath);
-    }
-    m_tempArchivePath.clear();
-    m_abortReason.clear();
-    m_isDownloading = false;
-    m_progress = 0.0;
-    m_bytesReceived = 0;
 }
 
 void CleanupModelManager::setLastError(const QString& error) {

@@ -174,6 +174,22 @@ private slots:
         QCOMPARE(spyTransReady.at(0).at(0).toString(), u"Gemini result"_s);
     }
 
+    void testSwitchWhileBusyTerminatesPreviousRequest() {
+        CloudSttRouter router;
+        FakeMockCloudSttClient first;
+        router.registerProvider(u"first"_s, &first);
+        router.setActiveProviderId(u"first"_s);
+        first.setMockBusy(true);
+        QSignalSpy errors(&router, &AbstractSttClient::errorOccurred);
+        QSignalSpy results(&router, &AbstractSttClient::transcriptionReady);
+        router.setActiveProviderId(u"groq"_s);
+        QCOMPARE(first.m_cancelCallCount, 1);
+        QCOMPARE(errors.count(), 1);
+        emit first.transcriptionReady(u"stale"_s);
+        QCOMPARE(results.count(), 0);
+        QVERIFY(!router.isBusy());
+    }
+
     void testCancelAndSignalDelegation() {
         CloudSttRouter router;
         router.setActiveProviderId(u"gemini"_s);

@@ -10,7 +10,6 @@
 #include "SettingsManager.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QHttpHeaders>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -19,10 +18,8 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSettings>
-#include <QTimer>
 
 #include <algorithm>
-#include <memory>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -41,8 +38,7 @@ QString groqLlmUserAgent() {
 
 GroqLlmClient::GroqLlmClient(QObject* parent)
     : AbstractLlmClient(parent)
-    , m_nam(new QNetworkAccessManager(this))
-    , m_retryTimer(new QTimer(this)) {
+    , m_nam(new QNetworkAccessManager(this)) {
     NetworkTlsHelper::ensureSystemProxyConfigured();
     m_nam->setTransferTimeout(15s);
     if (auto* inst = SettingsManager::instance()) {
@@ -51,12 +47,9 @@ GroqLlmClient::GroqLlmClient(QObject* parent)
         loadSettings();
     }
 
-    m_retryTimer->setSingleShot(true);
-    connect(m_retryTimer, &QTimer::timeout, this, [this]() {
-        if (!m_requestRunner.isCancelled() && !m_pendingRawText.isEmpty()) {
-            sendProcessRequest();
-        }
-    });
+    connect(&m_requestRunner, &HttpRequestRunner::busyChanged, this, &AbstractLlmClient::busyChanged);
+    connect(&m_requestRunner, &HttpRequestRunner::retryRequested, this, &GroqLlmClient::sendProcessRequest);
+    connect(&m_requestRunner, &HttpRequestRunner::responseReady, this, &GroqLlmClient::handleProcessResponse);
 }
 
 void GroqLlmClient::setSettingsManager(SettingsManager* settings) {
@@ -180,13 +173,6 @@ bool GroqLlmClient::isCancelled() const {
     return m_requestRunner.isCancelled();
 }
 
-void GroqLlmClient::setBusy(bool busy) {
-    if (m_requestRunner.isBusy() != busy) {
-        m_requestRunner.setBusy(busy);
-        emit busyChanged();
-    }
-}
-
 bool GroqLlmClient::enabled() const {
     return m_enabled;
 }
@@ -308,16 +294,9 @@ QString GroqLlmClient::currentSystemPrompt() const {
 }
 
 void GroqLlmClient::cancel() {
-    const bool wasBusy = m_requestRunner.isBusy();
-    if (m_retryTimer) {
-        m_retryTimer->stop();
-    }
-    m_requestRunner.cancel();
     m_pendingRawText.clear();
     m_expectStructuredOutput = false;
-    if (wasBusy) {
-        emit busyChanged();
-    }
+    m_requestRunner.cancel();
 }
 
 void GroqLlmClient::processText(const QString& rawText) {
@@ -341,23 +320,23 @@ void GroqLlmClient::processText(const QString& rawText) {
         return;
     }
 
-    if (m_retryTimer) {
-        m_retryTimer->stop();
-    }
-    m_requestRunner.prepareNewRequest();
     m_pendingRawText = rawText;
-
+    m_requestRunner.prepareNewRequest();
     sendProcessRequest();
 }
 
 void GroqLlmClient::sendProcessRequest() {
-    if (!m_keyStore || !m_keyStore->apiKeySet() || m_pendingRawText.trimmed().isEmpty() ||
-        m_requestRunner.isCancelled()) {
-        setBusy(false);
+    if (m_requestRunner.isCancelled()) {
         return;
     }
-
-    setBusy(true);
+    if (!m_keyStore || !m_keyStore->apiKeySet()) {
+        const auto fallback = m_pendingRawText;
+        m_pendingRawText.clear();
+        m_requestRunner.reset();
+        setLastError(tr("Groq API key is not set"));
+        emit errorOccurred(m_lastError, fallback);
+        return;
+    }
     setLastError({});
 
     const QString modelToUse =
@@ -438,79 +417,24 @@ void GroqLlmClient::sendProcessRequest() {
     headers.append(QHttpHeaders::WellKnownHeader::Authorization, "Bearer " + m_keyStore->apiKey().toUtf8());
     request.setHeaders(headers);
 
-    auto timer = std::make_shared<QElapsedTimer>();
-    timer->start();
-
-    auto* reply = m_nam->post(request, QJsonDocument(rootObj).toJson(QJsonDocument::Compact));
-    m_requestRunner.setCurrentReply(reply);
-
-    const QPointer<GroqLlmClient> self = this;
-    connect(reply, &QNetworkReply::finished, this, [self, reply, timer]() {
-        if (!self) {
-            return;
-        }
-        reply->deleteLater();
-        const qint64 elapsedMs = timer->elapsed();
-        const CloudApiResponse response = CloudResponseParser::parseReply(reply, elapsedMs);
-        self->handleProcessResponse(response);
-    });
+    m_requestRunner.trackReply(m_nam->post(request, QJsonDocument(rootObj).toJson(QJsonDocument::Compact)));
 }
 
 void GroqLlmClient::handleProcessResponse(const CloudApiResponse& res) {
-    m_requestRunner.setCurrentReply(nullptr);
-
-    qCDebug(lcLLM) << "Groq LLM HTTP response received -> Status:" << res.httpStatus << "Elapsed time:" << res.latencyMs
-                   << "ms";
-
-    if (m_requestRunner.isCancelled() || res.networkError == QNetworkReply::OperationCanceledError) {
-        qCDebug(lcLLM) << "GroqLlmClient: Request cancelled/aborted, ignoring response";
-        if (m_retryTimer) {
-            m_retryTimer->stop();
-        }
-        setBusy(false);
-        return;
-    }
-
-    if (!res.isSuccess) {
-        if (m_requestRunner.shouldRetry(res) && !m_pendingRawText.isEmpty()) {
-            m_requestRunner.incrementRetryCount();
-            const int delayMs = m_requestRunner.calculateRetryDelayMs(res);
-            qCDebug(lcLLM) << "GroqLlmClient: Transient error encountered (Status:" << res.httpStatus
-                           << "Error:" << res.networkError << "). Scheduling retry in" << delayMs << "ms (Attempt"
-                           << m_requestRunner.retryCount() << "/" << m_requestRunner.policy().maxRetries << ")";
-            if (m_retryTimer) {
-                m_retryTimer->start(delayMs);
-            }
-            return;
-        }
-
-        const QString rawFallback = m_pendingRawText;
-        if (m_retryTimer) {
-            m_retryTimer->stop();
-        }
-        m_requestRunner.reset();
-        m_pendingRawText.clear();
-        m_expectStructuredOutput = false;
-        setBusy(false);
-
-        const QString errorText = res.errorMessage;
-        qWarning() << "GroqLlmClient error:" << errorText
-                   << "Raw body:" << NetworkTlsHelper::redactedBodyPreview(res.rawBody);
-        setLastError(errorText);
-        emit errorOccurred(errorText, rawFallback);
-        return;
-    }
-
     const QString rawFallback = m_pendingRawText;
     const bool expectStructuredOutput = m_expectStructuredOutput;
-    if (m_retryTimer) {
-        m_retryTimer->stop();
-    }
-    m_requestRunner.reset();
     m_pendingRawText.clear();
     m_expectStructuredOutput = false;
-    setBusy(false);
+    m_requestRunner.reset();
 
+    if (!res.isSuccess) {
+        qCWarning(lcLLM) << "Groq cleanup failed, HTTP status:" << res.httpStatus
+                         << "network error:" << res.networkError;
+        const QString message = CloudResponseParser::safeErrorMessage(res, u"Groq"_s);
+        setLastError(message);
+        emit errorOccurred(message, rawFallback);
+        return;
+    }
     const QJsonArray choices = res.json.value(u"choices"_s).toArray();
     if (choices.isEmpty()) {
         qWarning() << "GroqLlmClient: No choices returned in LLM completion";

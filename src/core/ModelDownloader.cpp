@@ -2,15 +2,15 @@
 
 #include "LoggingCategories.h"
 
+#include "NetworkTlsHelper.h"
+
 #include <QCryptographicHash>
-#include <QFile>
 #include <QFileInfo>
 #include <QHttpHeaders>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSaveFile>
 #include <QUrl>
-
-#include <cstdio>
 
 using namespace Qt::StringLiterals;
 
@@ -18,7 +18,7 @@ ModelDownloader::ModelDownloader(QObject* parent)
     : QObject(parent) { }
 
 ModelDownloader::~ModelDownloader() {
-    cleanupActiveDownload(true);
+    cleanupActiveDownload();
 }
 
 bool ModelDownloader::startDownload(const QString& modelId, const QString& modelName, const QString& downloadUrl,
@@ -29,11 +29,21 @@ bool ModelDownloader::startDownload(const QString& modelId, const QString& model
         return false;
     }
 
+    if (expectedSha256.size() != QCryptographicHash::hashLength(QCryptographicHash::Sha256) || expectedSizeBytes <= 0 ||
+        modelId.isEmpty()) {
+        setLastError(tr("Missing or invalid model ID, size or SHA-256 checksum."));
+        return false;
+    }
+    if (QFileInfo(destinationPath).isSymLink()) {
+        setLastError(tr("Cannot install a model through a symbolic link."));
+        return false;
+    }
+
     setLastError({});
     m_downloadingModelId = modelId;
     m_downloadingModelName = modelName;
-    m_destinationPath = destinationPath;
-    m_partFilePath = destinationPath + u".part"_s;
+    m_hash.reset();
+    m_bytesWritten = 0;
     m_expectedSizeBytes = expectedSizeBytes;
     m_expectedSha256 = expectedSha256;
     m_downloadAbortReason.clear();
@@ -45,17 +55,16 @@ bool ModelDownloader::startDownload(const QString& modelId, const QString& model
     m_lastSpeedTimeMs = 0;
     m_downloadTimer.restart();
 
-    m_partFile = std::make_unique<QFile>(m_partFilePath);
-    if (!m_partFile->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    m_partFile = std::make_unique<QSaveFile>(destinationPath);
+    if (!m_partFile->open(QIODevice::WriteOnly)) {
         setLastError(tr("Failed to create temporary file for download: %1").arg(m_partFile->errorString()));
-        cleanupActiveDownload(false);
+        cleanupActiveDownload();
         return false;
     }
 
-    emit isDownloadingAnyChanged();
-    emit downloadProgressChanged(modelId, 0.0, 0, expectedSizeBytes, QString());
-
     QNetworkRequest request {QUrl(downloadUrl)};
+    NetworkTlsHelper::applySecureTls(request);
+    request.setTransferTimeout(std::chrono::seconds(60));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QHttpHeaders headers;
     headers.append(QHttpHeaders::WellKnownHeader::UserAgent, u"Tattle/1.0 (Linux; Wayland)"_s);
@@ -64,10 +73,15 @@ bool ModelDownloader::startDownload(const QString& modelId, const QString& model
     qCDebug(lcSpeech) << "ModelDownloader: Starting download for" << modelId << "from" << downloadUrl;
 
     m_currentReply = m_nam.get(request);
+    m_currentReply->setReadBufferSize(1024 * 1024);
     connect(m_currentReply, &QNetworkReply::readyRead, this, &ModelDownloader::onDownloadReadyRead);
     connect(m_currentReply, &QNetworkReply::downloadProgress, this, &ModelDownloader::onDownloadProgress);
     connect(m_currentReply, &QNetworkReply::finished, this, &ModelDownloader::onDownloadFinished);
 
+    emit isDownloadingAnyChanged();
+    if (isDownloadingAny()) {
+        emit downloadProgressChanged(modelId, 0.0, 0, expectedSizeBytes, QString());
+    }
     return true;
 }
 
@@ -83,7 +97,7 @@ void ModelDownloader::cancelDownload(const QString& modelId) {
     const QString cancelledId = m_downloadingModelId;
     qCDebug(lcSpeech) << "ModelDownloader: Cancelling download for" << cancelledId;
 
-    cleanupActiveDownload(true);
+    cleanupActiveDownload();
 
     emit downloadProgressChanged(cancelledId, 0.0, 0, 0, QString());
     emit isDownloadingAnyChanged();
@@ -128,39 +142,26 @@ QString ModelDownloader::lastError() const {
 }
 
 void ModelDownloader::onDownloadReadyRead() {
-    if (!m_currentReply || !m_currentReply->isOpen() || !m_currentReply->isReadable() || !m_partFile ||
-        !m_partFile->isOpen() || m_downloadingModelId.isEmpty()) {
-        return;
+    if (!writePendingData()) {
+        m_currentReply->abort();
     }
+}
 
+bool ModelDownloader::writePendingData() {
     const QByteArray chunk = m_currentReply->readAll();
-    if (chunk.isEmpty()) {
-        return;
-    }
-
-    const qint64 currentSize = m_partFile->size();
-    if (m_expectedSizeBytes > 0 && (currentSize + chunk.size() > m_expectedSizeBytes)) {
+    if (chunk.size() > m_expectedSizeBytes - m_bytesWritten) {
         m_downloadAbortReason = tr("Download for %1 exceeded catalogued size of %2.")
                                     .arg(m_downloadingModelName, formatBytes(m_expectedSizeBytes));
-        qCWarning(lcSpeech) << "ModelDownloader: Download for" << m_downloadingModelId << "exceeded catalogued size ("
-                            << (currentSize + chunk.size()) << ">" << m_expectedSizeBytes << "bytes). Aborting.";
-        setLastError(m_downloadAbortReason);
-        m_currentReply->abort();
-        return;
+        return false;
     }
-
-    const qint64 bytesWritten = m_partFile->write(chunk);
-    if (bytesWritten != chunk.size() || m_partFile->error() != QFile::NoError) {
-        const QString errStr = m_partFile->errorString();
-        m_downloadAbortReason =
-            tr("Failed to write download data to disk for %1: %2")
-                .arg(m_downloadingModelName, errStr.isEmpty() ? tr("Short write or disk error") : errStr);
-        qCWarning(lcSpeech) << "ModelDownloader: Short write or disk error while downloading" << m_downloadingModelId
-                            << ":" << m_downloadAbortReason;
-        setLastError(m_downloadAbortReason);
-        m_currentReply->abort();
-        return;
+    if (m_partFile->write(chunk) != chunk.size()) {
+        m_downloadAbortReason = tr("Failed to write download data to disk for %1: %2")
+                                    .arg(m_downloadingModelName, m_partFile->errorString());
+        return false;
     }
+    m_hash.addData(chunk);
+    m_bytesWritten += chunk.size();
+    return true;
 }
 
 void ModelDownloader::onDownloadProgress(qint64 bytesReceived, qint64 bytesTotal) {
@@ -174,7 +175,6 @@ void ModelDownloader::onDownloadProgress(qint64 bytesReceived, qint64 bytesTotal
         qCWarning(lcSpeech) << "ModelDownloader: Reported download size (" << qMax(bytesTotal, bytesReceived)
                             << "bytes) exceeds catalogued size (" << m_expectedSizeBytes << "bytes) for"
                             << m_downloadingModelId << ". Aborting.";
-        setLastError(m_downloadAbortReason);
         m_currentReply->abort();
         return;
     }
@@ -207,89 +207,32 @@ void ModelDownloader::onDownloadFinished() {
     }
 
     const QString modelId = m_downloadingModelId;
-    const QString modelName = m_downloadingModelName;
-    const QString partPath = m_partFilePath;
-    const QString finalPath = m_destinationPath;
-    const qint64 expectedSize = m_expectedSizeBytes;
-
-    const QNetworkReply::NetworkError error = m_currentReply->error();
-    const int httpStatus = m_currentReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QString errorString = m_currentReply->errorString();
-    const QString abortReason = m_downloadAbortReason;
-
-    if (m_currentReply->isOpen() && m_currentReply->isReadable() && m_partFile && m_partFile->isOpen()) {
-        const QByteArray chunk = m_currentReply->readAll();
-        if (!chunk.isEmpty()) {
-            m_partFile->write(chunk);
+    const int status = m_currentReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    QString failureMessage = m_downloadAbortReason;
+    if (failureMessage.isEmpty()) {
+        if (m_currentReply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
+            failureMessage =
+                tr("Download failed for %1: %2").arg(m_downloadingModelName, m_currentReply->errorString());
+        } else if (!writePendingData()) {
+            failureMessage = m_downloadAbortReason;
+        } else if (m_bytesWritten != m_expectedSizeBytes) {
+            failureMessage = tr("Download size mismatch for %1: expected %2 bytes, received %3.")
+                                 .arg(m_downloadingModelName)
+                                 .arg(m_expectedSizeBytes)
+                                 .arg(m_bytesWritten);
+        } else if (m_hash.result() != m_expectedSha256) {
+            failureMessage =
+                tr("Download integrity check failed for %1: SHA-256 mismatch.").arg(m_downloadingModelName);
+        } else if (!m_partFile->commit()) {
+            failureMessage = tr("Failed to install %1: %2").arg(m_downloadingModelName, m_partFile->errorString());
         }
     }
 
-    m_currentReply->disconnect(this);
     m_currentReply->deleteLater();
     m_currentReply = nullptr;
+    cleanupActiveDownload();
 
-    if (m_partFile) {
-        m_partFile->flush();
-        m_partFile->close();
-        m_partFile = nullptr;
-    }
-
-    bool success = false;
-    QString failureMessage;
-
-    if (!abortReason.isEmpty()) {
-        failureMessage = abortReason;
-    } else if (error != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
-        const QString fullErr = errorString.isEmpty() ? tr("HTTP error %1").arg(httpStatus) : errorString;
-        failureMessage = tr("Download failed for %1: %2").arg(modelName, fullErr);
-    } else {
-        const QFileInfo partInfo(partPath);
-        if (!partInfo.exists()) {
-            failureMessage = tr("Downloaded temporary file not found: %1").arg(partPath);
-        } else {
-            const qint64 actualSize = partInfo.size();
-            if (actualSize == 0) {
-                failureMessage = tr("Download failed for %1: received empty file.").arg(modelName);
-            } else if (expectedSize > 0 && actualSize != expectedSize) {
-                failureMessage =
-                    tr("Download size mismatch for %1: expected %2 (%3 bytes), but received %4 (%5 bytes).")
-                        .arg(modelName, formatBytes(expectedSize), QString::number(expectedSize),
-                             formatBytes(actualSize), QString::number(actualSize));
-            } else {
-                QFile verifyFile(partPath);
-                if (!verifyFile.open(QIODevice::ReadOnly)) {
-                    failureMessage =
-                        tr("Failed to open downloaded file for validation: %1").arg(verifyFile.errorString());
-                } else if (!m_expectedSha256.isEmpty()) {
-                    QCryptographicHash hash(QCryptographicHash::Sha256);
-                    if (!hash.addData(&verifyFile) || hash.result() != m_expectedSha256) {
-                        failureMessage = tr("Download integrity check failed for %1: SHA-256 mismatch.").arg(modelName);
-                    }
-                } else {
-                    const QByteArray header = verifyFile.read(4);
-                    if (header != "GGUF" && header != "lmgg") {
-                        failureMessage =
-                            tr("Download integrity check failed for %1: invalid model format (expected GGUF).")
-                                .arg(modelName);
-                    }
-                }
-                verifyFile.close();
-                if (failureMessage.isEmpty()) {
-                    // The temporary file is next to the destination, so an existing model can be replaced atomically.
-                    success = std::rename(QFile::encodeName(partPath).constData(),
-                                          QFile::encodeName(finalPath).constData()) == 0;
-                    if (!success) {
-                        failureMessage = tr("Failed to move temporary download to destination: %1").arg(finalPath);
-                    }
-                }
-            }
-        }
-    }
-
-    cleanupActiveDownload(!success);
-
-    if (success) {
-        qCDebug(lcSpeech) << "ModelDownloader: Successfully validated, downloaded, and finalized" << finalPath;
+    if (failureMessage.isEmpty()) {
         emit isDownloadingAnyChanged();
         emit downloadFinished(modelId, true, QString());
         return;
@@ -309,7 +252,7 @@ void ModelDownloader::setLastError(const QString& error) {
     }
 }
 
-void ModelDownloader::cleanupActiveDownload(bool removePartFile) {
+void ModelDownloader::cleanupActiveDownload() {
     if (m_currentReply) {
         m_currentReply->disconnect(this);
         m_currentReply->abort();
@@ -317,19 +260,9 @@ void ModelDownloader::cleanupActiveDownload(bool removePartFile) {
         m_currentReply = nullptr;
     }
 
-    if (m_partFile) {
-        m_partFile->close();
-        m_partFile = nullptr;
-    }
-
-    if (removePartFile && !m_partFilePath.isEmpty()) {
-        QFile::remove(m_partFilePath);
-    }
-
+    m_partFile.reset();
     m_downloadingModelId.clear();
     m_downloadingModelName.clear();
-    m_destinationPath.clear();
-    m_partFilePath.clear();
     m_expectedSizeBytes = 0;
     m_expectedSha256.clear();
     m_downloadAbortReason.clear();

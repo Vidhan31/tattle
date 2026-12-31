@@ -49,7 +49,10 @@ public:
         TotalBytesRole,
         SpeedFormattedRole,
         InstalledSizeFormattedRole,
-        CanDeleteRole
+        CanDeleteRole,
+        LanguageSettingRole,
+        LanguageOptionsRole,
+        SupportsTranscriptStyleRole
     };
     Q_ENUM(Roles)
 
@@ -127,6 +130,9 @@ private:
         QString speedFormatted;
         QString installedSizeFormatted;
         bool canDelete = false;
+        QString languageSetting;
+        QStringList languageHints;
+        bool supportsTranscriptStyle = false;
 
         bool operator==(const CatalogItem&) const = default;
     };

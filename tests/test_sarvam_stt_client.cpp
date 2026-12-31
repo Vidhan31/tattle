@@ -279,6 +279,24 @@ private slots:
         QVERIFY(client.handlesSmartFormatting());
     }
 
+    void testDegradedNonEmptyTextAllowsCleanup() {
+        SarvamSttClient client;
+        client.setApiKey(u"test"_s);
+        client.setLanguage(u"od-IN"_s);
+        client.setMode(u"transcribe"_s);
+        client.setStylePreset(u"clean"_s);
+        client.setCustomVocabulary(u"Wayland, Tattle"_s);
+        MockNetworkAccessManager network;
+        network.nextResponseData = R"({"text":"um Tattle","transcript":"um Tattle","degraded":"llm_error"})";
+        client.setNetworkAccessManager(&network);
+        QSignalSpy ready(&client, &AbstractSttClient::transcriptionReady);
+        client.transcribe(createFakeWav(1.0));
+        QTRY_COMPARE(ready.count(), 1);
+        QVERIFY(!client.lastTranscriptionResult().alreadyFormatted);
+        QVERIFY(network.lastOutgoingData.contains("or-IN"));
+        QVERIFY(client.lastTranscriptionResult().protectedTerms.contains(u"Tattle"_s));
+    }
+
     void testMultipartPayloadAndHeaders() {
         QSettings settings;
         settings.setValue(u"Cloud/Providers/Sarvam/ApiKey"_s, u"test_sub_key_999"_s);
@@ -301,6 +319,8 @@ private slots:
         client.transcribe(shortWav);
 
         QTRY_COMPARE(mockNam->requestCount, 1);
+        QCOMPARE(mockNam->lastRequest.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 int(QNetworkRequest::SameOriginRedirectPolicy));
         QCOMPARE(mockNam->lastRequest.rawHeader("api-subscription-key"), QByteArray("test_sub_key_999"));
         QCOMPARE(mockNam->lastRequest.url().toString(), u"https://api.sarvam.ai/v2/dictate"_s);
 
@@ -316,6 +336,13 @@ private slots:
         QVERIFY(body.contains("Zentrix"));
         QVERIFY(body.contains("Velqora"));
         QVERIFY(body.contains("filename=\"audio.wav\""));
+        client.setLanguage(u"en-IN"_s);
+        client.setStylePreset(u"none"_s);
+        QTRY_VERIFY(!client.isBusy());
+        const auto result = client.lastTranscriptionResult();
+        QCOMPARE(result.providerId, u"sarvam"_s);
+        QCOMPARE(result.language, u"hi-in"_s);
+        QVERIFY(result.alreadyFormatted);
     }
 
     void testErrorClassification400DurationLimit() {

@@ -45,6 +45,7 @@ private:
     void deleteApiKeyFromKeychain();
 
     QString m_apiKey;
+    quint64 m_keyRevision = 0;
     bool m_apiKeyLoaded = false;
     bool m_isLoadingApiKey = false;
 

@@ -17,7 +17,8 @@ QString ApiKeyStore::apiKey() const {
 
 void ApiKeyStore::setApiKey(const QString& key) {
     const QString trimmed = key.trimmed();
-    if (m_apiKey != trimmed) {
+    if (m_apiKey != trimmed || (trimmed.isEmpty() && m_isLoadingApiKey)) {
+        ++m_keyRevision;
         const bool wasSet = apiKeySet();
         m_apiKey = trimmed;
         m_apiKeyLoaded = true;
@@ -86,13 +87,17 @@ QString ApiKeyStore::settingsKey() const {
 }
 
 void ApiKeyStore::loadApiKeyFromKeychain() {
+    const auto revision = m_keyRevision;
     setIsLoading(true);
     auto* readJob = new QKeychain::ReadPasswordJob(m_keychainService);
     readJob->setKey(m_keychainKey);
     readJob->setAutoDelete(true);
 
-    connect(readJob, &QKeychain::ReadPasswordJob::finished, this, [this](QKeychain::Job* job) {
+    connect(readJob, &QKeychain::ReadPasswordJob::finished, this, [this, revision](QKeychain::Job* job) {
         setIsLoading(false);
+        if (revision != m_keyRevision) {
+            return;
+        }
         m_apiKeyLoaded = true;
         auto* rJob = static_cast<QKeychain::ReadPasswordJob*>(job);
         if (!rJob->error()) {
@@ -160,22 +165,26 @@ void ApiKeyStore::saveApiKeyToKeychain(const QString& key) {
     writeJob->setTextData(key);
     writeJob->setAutoDelete(true);
 
-    connect(writeJob, &QKeychain::WritePasswordJob::finished, this, [this, key](QKeychain::Job* job) {
-        if (job->error()) {
-            qWarning("ApiKeyStore: Failed to save API key to keychain (%s), saving to QSettings fallback",
-                     qPrintable(job->errorString()));
-            QSettings settings;
-            settings.setValue(m_settingsKey, key);
-        } else {
-            qCDebug(lcNetwork) << "API key persisted into system keychain";
-            QSettings settings;
-            settings.remove(m_settingsKey);
-            if (m_settingsKey == kSettingsApiKey.toString()) {
-                settings.remove(kLegacySettingsApiKey.toString());
-            }
-        }
-        DBusService::sendRemoteCommand(u"reloadSettings"_s);
-    });
+    connect(writeJob, &QKeychain::WritePasswordJob::finished, this,
+            [this, key, revision = m_keyRevision](QKeychain::Job* job) {
+                if (revision != m_keyRevision) {
+                    return;
+                }
+                if (job->error()) {
+                    qWarning("ApiKeyStore: Failed to save API key to keychain (%s), saving to QSettings fallback",
+                             qPrintable(job->errorString()));
+                    QSettings settings;
+                    settings.setValue(m_settingsKey, key);
+                } else {
+                    qCDebug(lcNetwork) << "API key persisted into system keychain";
+                    QSettings settings;
+                    settings.remove(m_settingsKey);
+                    if (m_settingsKey == kSettingsApiKey.toString()) {
+                        settings.remove(kLegacySettingsApiKey.toString());
+                    }
+                }
+                DBusService::sendRemoteCommand(u"reloadSettings"_s);
+            });
 
     writeJob->start();
 }

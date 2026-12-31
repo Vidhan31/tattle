@@ -49,6 +49,20 @@ class TestModelCatalogModel : public QObject {
 
 private slots:
     void initTestCase();
+    void testLanguageOptionsFollowModelMetadata() {
+        ModelCatalogModel model;
+        auto item = initialCatalog().first().toObject();
+        item[u"languageHints"_s] = QJsonArray {u"en"_s, u"fr"_s};
+        model.applyCatalogJson(catalogJson({item}));
+        const auto index = model.index(0);
+        const auto options = index.data(ModelCatalogModel::LanguageOptionsRole).toList();
+        QCOMPARE(options.size(), 3);
+        QCOMPARE(options.first().toMap().value(u"code"_s).toString(), u"auto"_s);
+        QCOMPARE(options.last().toMap().value(u"code"_s).toString(), u"fr"_s);
+        item.remove(u"languageHints"_s);
+        model.applyCatalogJson(catalogJson({item}));
+        QVERIFY(index.data(ModelCatalogModel::LanguageOptionsRole).toList().isEmpty());
+    }
     void testProgressUpdatesInPlace();
     void testSelectionUpdatesInPlace();
     void testStructuralChangeResetsModel();

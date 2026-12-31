@@ -179,11 +179,11 @@ void NotificationPresenter::onCoordinatorTranscriptionFinished(const QString& te
 }
 
 void NotificationPresenter::onCoordinatorMaxDurationWarning() {
-    sendCategoryNotification(
-        u"recording_limit"_s, tr("Recording Limit Reached"),
-        tr("Maximum recording duration (5m) reached. Dictation stopped and audio sent for transcription."),
-        static_cast<int>(LinuxNotificationService::Urgency::Normal), u"dialog-information"_s,
-        {u"default"_s, tr("Open Tattle")});
+    const auto limit = m_audioRecorder ? m_audioRecorder->maxRecordingDuration() : AudioRecorder::kMaxRecordingDuration;
+    sendCategoryNotification(u"recording_limit"_s, tr("Recording Limit Reached"),
+                             tr("Recording stopped after %1 seconds. Transcribing audio.").arg(limit.count() / 1000.0),
+                             static_cast<int>(LinuxNotificationService::Urgency::Normal), u"dialog-information"_s,
+                             {u"default"_s, tr("Open Tattle")});
 }
 
 void NotificationPresenter::onCoordinatorLlmFallbackWarning(const QString& warning) {

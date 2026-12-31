@@ -66,9 +66,12 @@ private slots:
             makeCompletionResponse(uR"({"cleaned_text":"Hey, how do I fix a segfault in C++?"})"_s);
 
         QSignalSpy readySpy(client, &AbstractLlmClient::enhancementReady);
+        QSignalSpy busy(client, &AbstractLlmClient::busyChanged);
         client->processText(u"hey how do i fix a segfault in c plus plus"_s);
+        QCOMPARE(busy.count(), 1);
 
         QTRY_COMPARE(readySpy.count(), 1);
+        QCOMPARE(busy.count(), 2);
         QCOMPARE(readySpy.first().at(0).toString(), u"Hey, how do I fix a segfault in C++?"_s);
 
         const QJsonObject payload = QJsonDocument::fromJson(mockNam->lastOutgoingData).object();

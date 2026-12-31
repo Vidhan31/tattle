@@ -15,14 +15,6 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-bool isSupportedCohereLanguage(const QString& normalizedCode) {
-    static const QStringList kCodes = {u"ar"_s, u"de"_s, u"el"_s, u"en"_s, u"es"_s, u"fr"_s, u"it"_s,
-                                       u"ja"_s, u"ko"_s, u"nl"_s, u"pl"_s, u"pt"_s, u"vi"_s, u"zh"_s};
-    return kCodes.contains(normalizedCode);
-}
-} // namespace
-
 TranscribeSttClient::TranscribeSttClient(QObject* parent)
     : AbstractOfflineSttClient(parent)
     , m_worker(new TranscribeWorker()) {
@@ -78,10 +70,7 @@ void TranscribeSttClient::setModelManager(TranscribeModelManager* manager) {
     }
 
     if (m_modelManager) {
-        disconnect(m_modelManager, &TranscribeModelManager::selectedModelChanged, this,
-                   &TranscribeSttClient::checkModelStatus);
-        disconnect(m_modelManager, &TranscribeModelManager::modelStatusChanged, this,
-                   &TranscribeSttClient::checkModelStatus);
+        disconnect(m_modelManager, nullptr, this, nullptr);
     }
 
     m_modelManager = manager;
@@ -170,8 +159,35 @@ bool TranscribeSttClient::isVulkanSupported() {
 #endif
 }
 
+std::optional<std::chrono::milliseconds> TranscribeSttClient::maxAudioDuration() const {
+    if (m_modelLoaded && m_activeLoadRequestId == 0 && m_capabilities.maxAudioMs > 0) {
+        return std::chrono::milliseconds(m_capabilities.maxAudioMs);
+    }
+    return std::nullopt;
+}
+
+OfflineCapabilities TranscribeSttClient::capabilitiesFor(const TranscribeModelItem& item) const {
+    OfflineCapabilities result {.languages = item.languageHints,
+                                .supportsTranscriptStyle = !item.transcriptStyleSetting.isEmpty()};
+    if (!m_modelLoaded || m_activeLoadRequestId != 0 || !m_modelManager ||
+        item.id != m_modelManager->selectedModelId() || m_loadedModelPath != resolveModelPath()) {
+        return result;
+    }
+    result.maxAudioMs = m_capabilities.maxAudioMs;
+    result.supportsTranscriptStyle &= m_capabilities.supportsTranscriptStyle;
+    if (!item.languageSetting.isEmpty() && !m_capabilities.languages.isEmpty()) {
+        if (result.languages.isEmpty()) {
+            result.languages = m_capabilities.languages;
+        } else {
+            result.languages.removeIf([this](const QString& code) { return !m_capabilities.languages.contains(code); });
+        }
+    }
+    return result;
+}
+
 bool TranscribeSttClient::isReady() const {
-    return m_modelLoaded && !m_busy && (m_loadedModelPath == resolveModelPath()) && QFile::exists(m_loadedModelPath);
+    return m_activeLoadRequestId == 0 && m_modelLoaded && !m_busy && (m_loadedModelPath == resolveModelPath()) &&
+           QFile::exists(m_loadedModelPath);
 }
 
 bool TranscribeSttClient::isBusy() const {
@@ -238,6 +254,7 @@ void TranscribeSttClient::loadModel(const QString& customPath) {
     const uint64_t loadId = m_nextLoadRequestId++;
     m_activeLoadRequestId = loadId;
     m_pendingLoadPath = path;
+    m_capabilities = {};
 
     if (!QFile::exists(path)) {
         const QString err = tr("Model file not found at %1. Please download it in Model Settings.").arg(path);
@@ -254,6 +271,7 @@ void TranscribeSttClient::loadModel(const QString& customPath) {
     }
 
     setLastError({});
+    emit readyChanged();
     emit requestLoadModel(loadId, path, true);
 }
 
@@ -306,34 +324,25 @@ void TranscribeSttClient::transcribe(const QByteArray& wavData) {
     m_dispatchedEnglishOnly = false;
     m_dispatchedAlreadyFormatted = false;
     if (m_modelManager) {
-        const QString selId = m_modelManager->selectedModelId();
-        m_dispatchedModelId = selId;
-        if (const auto item = m_modelManager->model(selId)) {
+        m_dispatchedModelId = m_modelManager->selectedModelId();
+        if (const auto item = m_modelManager->model(m_dispatchedModelId)) {
             m_dispatchedEnglishOnly = item->englishOnly;
-        }
-        if (selId.startsWith(u"cohere-"_s)) {
             const QSettings settings;
-            const QString lang = TranscriptionResult::normalizeLanguageTag(
-                settings.value(SettingsKeys::kCohereLanguage.toString()).toString());
-            if (isSupportedCohereLanguage(lang)) {
-                m_dispatchedLanguage = lang;
+            const auto capabilities = capabilitiesFor(*item);
+            if (!capabilities.languages.isEmpty()) {
+                const QString hint = TranscriptionResult::normalizeLanguageTag(
+                    settings.value(item->languageSetting.toString()).toString());
+                if (capabilities.languages.contains(hint)) {
+                    m_dispatchedLanguage = hint;
+                }
             }
-            const QString style =
-                settings.value(SettingsKeys::kCohereTranscriptStyle.toString()).toString().trimmed().toLower();
-            if (style == u"clean"_s) {
-                m_dispatchedTranscriptStyle = u"clean"_s;
-                m_dispatchedAlreadyFormatted = true;
-            } else {
-                m_dispatchedTranscriptStyle = u"verbatim"_s;
+            if (capabilities.supportsTranscriptStyle) {
+                const QString style = settings.value(item->transcriptStyleSetting.toString()).toString().trimmed();
+                m_dispatchedAlreadyFormatted = style.compare(u"clean"_s, Qt::CaseInsensitive) == 0;
+                m_dispatchedTranscriptStyle = m_dispatchedAlreadyFormatted ? u"clean"_s : u"verbatim"_s;
             }
         }
     }
-#ifdef TATTLE_HAS_TINYASR
-    if (m_loadedModelPath.endsWith(u".tzf.gz"_s)) {
-        m_dispatchedLanguage = TranscriptionResult::normalizeLanguageTag(
-            QSettings().value(SettingsKeys::kTinyAsrLanguage.toString()).toString());
-    }
-#endif
     setBusy(true);
     setLastError({});
 
@@ -356,7 +365,8 @@ void TranscribeSttClient::cancel() {
 }
 
 void TranscribeSttClient::onWorkerModelLoaded(uint64_t loadRequestId, const QString& modelPath, bool success,
-                                              const QString& error, const QString& activeDevice) {
+                                              const QString& error, const QString& activeDevice,
+                                              const OfflineCapabilities& capabilities) {
     if (loadRequestId == 0 || loadRequestId != m_activeLoadRequestId) {
         qCDebug(lcSpeech) << "TranscribeSttClient: Discarding stale model load result for request" << loadRequestId
                           << "path:" << modelPath << "(active load request:" << m_activeLoadRequestId << ")";
@@ -373,6 +383,7 @@ void TranscribeSttClient::onWorkerModelLoaded(uint64_t loadRequestId, const QStr
         setLastError(err);
         emit modelLoadFailed(modelPath, err);
     } else {
+        m_capabilities = capabilities;
         m_loadedModelPath = modelPath;
         setLastError({});
     }

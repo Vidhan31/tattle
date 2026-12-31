@@ -36,7 +36,7 @@ public:
     bool appendRecord(const QString& text);
     bool appendRecord(const HistoryRecord& record);
     bool saveRecords(const QList<HistoryRecord>& records);
-    void clearHistory();
+    bool clearHistory();
 
 signals:
     void historyChanged();

@@ -5,22 +5,15 @@
 #include "common/SettingsKeys.h"
 #include "ApiKeyStore.h"
 #include "CloudResponseParser.h"
-#include "NetworkTlsHelper.h"
 #include "SettingsManager.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QHttpHeaders>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QRegularExpression>
 #include <QSettings>
-
-#include <memory>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -205,13 +198,8 @@ void GeminiSttClient::setCustomVocabulary(const QString& vocab) {
 }
 
 void GeminiSttClient::sendTranscribeRequest() {
-    if (!isApiKeySet() || m_lastWavData.isEmpty() || m_cancelled) {
-        setBusy(false);
-        return;
-    }
-
-    setBusy(true);
-    setLastError({});
+    m_dispatchedResult.providerId = u"gemini"_s;
+    m_dispatchedResult.modelId = m_selectedModel;
 
     const QString modelToUse =
         m_selectedModel.trimmed().isEmpty() ? kDefaultModel.toString() : m_selectedModel.trimmed();
@@ -219,7 +207,7 @@ void GeminiSttClient::sendTranscribeRequest() {
 
     qCDebug(lcNetwork) << "Preparing Gemini STT request -> Model:" << modelToUse << "Mode:" << modeToUse
                        << "Audio size:" << m_lastWavData.size() << "bytes"
-                       << "(Retry attempt:" << m_retryCount << ")";
+                       << "(Retry attempt:" << m_requestRunner.retryCount() << ")";
 
     QJsonObject rootObj;
     rootObj.insert(u"model"_s, modelToUse);
@@ -242,18 +230,10 @@ void GeminiSttClient::sendTranscribeRequest() {
         transcriptionConfig.insert(u"mode"_s, verbatimMode);
     }
 
-    if (!m_customVocabulary.trimmed().isEmpty()) {
-        QJsonArray vocabArr;
-        const auto lines = m_customVocabulary.split(QRegularExpression(u"[,;\n\r]+"_s), Qt::SkipEmptyParts);
-        for (const auto& token : lines) {
-            const QString item = token.trimmed();
-            if (!item.isEmpty()) {
-                vocabArr.append(item);
-            }
-        }
-        if (!vocabArr.isEmpty()) {
-            transcriptionConfig.insert(u"custom_vocabulary"_s, vocabArr);
-        }
+    m_dispatchedResult.protectedTerms = vocabularyTerms(m_customVocabulary);
+    if (!m_dispatchedResult.protectedTerms.isEmpty()) {
+        transcriptionConfig.insert(u"custom_vocabulary"_s,
+                                   QJsonArray::fromStringList(m_dispatchedResult.protectedTerms));
     }
 
     QJsonObject generationConfig;
@@ -263,9 +243,6 @@ void GeminiSttClient::sendTranscribeRequest() {
     const QByteArray payload = QJsonDocument(rootObj).toJson(QJsonDocument::Compact);
 
     QNetworkRequest request(QUrl(kApiEndpoint.toString()));
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
-    NetworkTlsHelper::applySecureTls(request);
-    request.setTransferTimeout(20s);
 
     QHttpHeaders headers;
     headers.append(QHttpHeaders::WellKnownHeader::UserAgent, geminiUserAgent());
@@ -273,25 +250,7 @@ void GeminiSttClient::sendTranscribeRequest() {
     headers.append(QByteArrayView("x-goog-api-key"), apiKey().toUtf8());
     request.setHeaders(headers);
 
-    auto timer = std::make_shared<QElapsedTimer>();
-    timer->start();
-
-    m_currentReply = m_nam->post(request, payload);
-
-    const QPointer<GeminiSttClient> self = this;
-    connect(m_currentReply, &QNetworkReply::finished, this, [self, timer]() {
-        if (!self) {
-            return;
-        }
-        auto* reply = self->m_currentReply.data();
-        if (!reply) {
-            return;
-        }
-        reply->deleteLater();
-        const qint64 elapsedMs = timer->elapsed();
-        const CloudApiResponse response = CloudResponseParser::parseReply(reply, elapsedMs);
-        self->handleApiResponse(response);
-    });
+    postRequest(request, payload);
 }
 
 bool GeminiSttClient::parseTranscript(const CloudApiResponse& res, QString& outText) {

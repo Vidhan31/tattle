@@ -5,20 +5,14 @@
 #include "common/SettingsKeys.h"
 #include "ApiKeyStore.h"
 #include "CloudResponseParser.h"
-#include "NetworkTlsHelper.h"
 #include "SettingsManager.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QHttpHeaders>
 #include <QHttpMultiPart>
 #include <QHttpPart>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSettings>
-
-#include <memory>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -198,19 +192,16 @@ void GroqSttClient::transcribe(const QByteArray& wavData, const QString& filenam
 }
 
 void GroqSttClient::sendTranscribeRequest() {
-    if (!isApiKeySet() || m_lastWavData.isEmpty() || m_cancelled) {
-        setBusy(false);
-        return;
-    }
-
-    setBusy(true);
-    setLastError({});
+    m_dispatchedResult.providerId = u"groq"_s;
+    m_dispatchedResult.modelId = m_selectedModel;
 
     const QString modelToUse =
         m_selectedModel.trimmed().isEmpty() ? kDefaultModel.toString() : m_selectedModel.trimmed();
-    const QString langToUse = m_language.trimmed();
-    m_dispatchedModel = modelToUse;
-    m_dispatchedLanguage = langToUse;
+    const QString langToUse = TranscriptionResult::normalizeLanguageTag(m_language);
+    if (!langToUse.isEmpty()) {
+        m_dispatchedResult.language = langToUse;
+        m_dispatchedResult.languageSource = TranscriptionResult::LanguageSource::UserSelected;
+    }
     const QString promptToUse = m_customPrompt.trimmed();
     const QString filenameToUse = m_lastFilename.isEmpty() ? u"audio.wav"_s : m_lastFilename;
 
@@ -218,7 +209,7 @@ void GroqSttClient::sendTranscribeRequest() {
                        << "Language:" << (langToUse.isEmpty() ? u"Auto-detect"_s : langToUse)
                        << "Prompt set:" << (!promptToUse.isEmpty()) << "Filename:" << filenameToUse
                        << "Audio payload size:" << m_lastWavData.size() << "bytes"
-                       << "(Retry attempt:" << m_retryCount << ")";
+                       << "(Retry attempt:" << m_requestRunner.retryCount() << ")";
 
     auto* multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
 
@@ -229,7 +220,7 @@ void GroqSttClient::sendTranscribeRequest() {
 
     QHttpPart formatPart;
     formatPart.setHeader(QNetworkRequest::ContentDispositionHeader, u"form-data; name=\"response_format\""_s);
-    formatPart.setBody("json");
+    formatPart.setBody(langToUse.isEmpty() ? "verbose_json" : "json");
     multiPart->append(formatPart);
 
     if (!langToUse.isEmpty()) {
@@ -254,52 +245,23 @@ void GroqSttClient::sendTranscribeRequest() {
     multiPart->append(filePart);
 
     QNetworkRequest request(QUrl(kApiEndpoint.toString()));
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
-    NetworkTlsHelper::applySecureTls(request);
-    request.setTransferTimeout(15s);
 
     QHttpHeaders headers;
     headers.append(QHttpHeaders::WellKnownHeader::UserAgent, groqUserAgent());
     headers.append(QHttpHeaders::WellKnownHeader::Authorization, "Bearer " + apiKey().toUtf8());
     request.setHeaders(headers);
 
-    auto timer = std::make_shared<QElapsedTimer>();
-    timer->start();
-
-    m_currentReply = m_nam->post(request, multiPart);
-    multiPart->setParent(m_currentReply);
-
-    const QPointer<GroqSttClient> self = this;
-    connect(m_currentReply, &QNetworkReply::finished, this, [self, timer]() {
-        if (!self) {
-            return;
-        }
-        auto* reply = self->m_currentReply.data();
-        if (!reply) {
-            return;
-        }
-        reply->deleteLater();
-        const qint64 elapsedMs = timer->elapsed();
-        const CloudApiResponse response = CloudResponseParser::parseReply(reply, elapsedMs);
-        self->handleApiResponse(response);
-    });
+    postRequest(request, multiPart);
 }
 
 bool GroqSttClient::parseTranscript(const CloudApiResponse& res, QString& outText) {
     outText = res.json.value(u"text"_s).toString();
-    return !outText.isEmpty();
-}
-
-TranscriptionResult GroqSttClient::buildTranscriptionResult(const QString& text) const {
-    TranscriptionResult r = BaseCloudSttClient::buildTranscriptionResult(text);
-    r.providerId = u"groq"_s;
-    r.modelId = m_dispatchedModel;
-    const QString normLang = TranscriptionResult::normalizeLanguageTag(m_dispatchedLanguage);
-    if (!normLang.isEmpty()) {
-        r.language = normLang;
-        r.languageSource = TranscriptionResult::LanguageSource::UserSelected;
-    } else {
-        r.languageSource = TranscriptionResult::LanguageSource::Unknown;
+    if (m_dispatchedResult.language.isEmpty()) {
+        const auto language = TranscriptionResult::normalizeLanguageTag(res.json.value(u"language"_s).toString());
+        if (!language.isEmpty()) {
+            m_dispatchedResult.language = language;
+            m_dispatchedResult.languageSource = TranscriptionResult::LanguageSource::Detected;
+        }
     }
-    return r;
+    return !outText.isEmpty();
 }

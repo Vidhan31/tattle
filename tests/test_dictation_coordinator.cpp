@@ -76,7 +76,14 @@ public:
 
     void setMockHasAudioInputDevice(bool hasDevice) { setHasAudioInputDevice(hasDevice); }
 
-    void startRecording() override { setRecording(true); }
+    bool failStart = false;
+    void startRecording() override {
+        if (failStart) {
+            setStatusMessage(u"Microphone unavailable"_s);
+            return;
+        }
+        setRecording(true);
+    }
 
     void stopRecording() override {
         setRecording(false);
@@ -159,6 +166,8 @@ public:
     bool isReady() const override { return m_isReady; }
     bool isBusy() const override { return m_isBusy; }
 
+    std::optional<std::chrono::milliseconds> limit;
+    std::optional<std::chrono::milliseconds> maxAudioDuration() const override { return limit; }
     bool isModelInstalled() const override { return true; }
     bool isModelLoaded() const override { return true; }
     QString modelPath() const override { return {}; }
@@ -266,6 +275,7 @@ private slots:
     void testCancelDictation();
     void testRetryTranscription();
     void testMaxDurationSafety();
+    void testStartFailureCannotRetryPreviousAudio();
     void testShortcutToggleMode();
     void testShortcutPushToTalkMode();
     void testPushToTalkUnsupportedFallback();
@@ -542,14 +552,34 @@ void TestDictationCoordinator::testRetryTranscription() {
     QCOMPARE(m_coordinator->lastTranscription(), u"Recovered text on retry"_s);
 }
 
+void TestDictationCoordinator::testStartFailureCannotRetryPreviousAudio() {
+    m_coordinator->setActiveBackend(DictationCoordinator::TranscriptionBackend::TranscribeCpp);
+    m_coordinator->startRecording();
+    m_coordinator->stopRecording();
+    m_recorder->failStart = true;
+    m_coordinator->startRecording();
+    QCOMPARE(m_coordinator->dictationState(), DictationCoordinator::DictationState::Error);
+    QCOMPARE(m_coordinator->lastError(), u"Microphone unavailable"_s);
+    m_coordinator->retryTranscription();
+    QCOMPARE(m_coordinator->dictationState(), DictationCoordinator::DictationState::Error);
+}
+
 void TestDictationCoordinator::testMaxDurationSafety() {
+    m_coordinator->setActiveBackend(DictationCoordinator::TranscriptionBackend::TranscribeCpp);
+    m_offlineClient->limit = std::chrono::milliseconds(47500);
     QSignalSpy warningSpy(m_coordinator, &DictationCoordinator::maxDurationWarningTriggered);
 
     m_coordinator->startRecording();
     QVERIFY(m_coordinator->recording());
 
+    QCOMPARE(m_recorder->maxRecordingDuration(), std::chrono::milliseconds(47500));
     m_recorder->triggerMaxDuration();
     QCOMPARE(warningSpy.count(), 1);
+    QVERIFY(!m_coordinator->recording());
+    m_offlineClient->limit = std::chrono::minutes(10);
+    m_coordinator->startRecording();
+    QCOMPARE(m_recorder->maxRecordingDuration(), std::chrono::minutes(5));
+    m_coordinator->cancelDictation();
     QVERIFY(!m_coordinator->recording());
 }
 

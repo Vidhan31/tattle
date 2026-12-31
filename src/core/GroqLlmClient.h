@@ -7,7 +7,6 @@
 
 class ApiKeyStore;
 class QNetworkAccessManager;
-class QTimer;
 class SettingsManager;
 
 class GroqLlmClient : public AbstractLlmClient {
@@ -66,7 +65,6 @@ signals:
     void temperatureChanged();
 
 private:
-    void setBusy(bool busy);
     void setLastError(const QString& error);
     void sendProcessRequest();
     void handleProcessResponse(const CloudApiResponse& res);
@@ -75,7 +73,6 @@ private:
     ApiKeyStore* m_keyStore = nullptr;
     SettingsManager* m_settingsManager = nullptr;
     QNetworkAccessManager* m_nam = nullptr;
-    QTimer* m_retryTimer = nullptr;
     HttpRequestRunner m_requestRunner;
     QString m_lastError;
     QString m_selectedModel;
