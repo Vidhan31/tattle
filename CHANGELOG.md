@@ -8,13 +8,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.2.0] - 2026-12-31
 
 ### Added
-- Local ONNX transcript cleanup using Hex CleanupTaggerV3.1 with load-time FP32 weight folding, verified `libarchive` streaming model installation, and a dedicated background worker thread.
+- Local ONNX transcript cleanup using Hex CleanupTaggerV3.1 with verified streaming model installation and a dedicated background worker thread.
 - Unified transcript post-processor routing between Off, Local, and Groq cleanup modes.
-- Sarvam AI cloud speech-to-text provider integration and settings UI.
+- Sarvam AI cloud speech-to-text provider with all 23 documented language codes and settings UI.
+- Optional TinyASR CPU offline backend (`-DENABLE_TINYASR=ON`) with model pack downloads and language selection.
+- Cohere Transcribe 2.0 offline models.
+
+### Changed
+- Upgraded `transcribe.cpp` to `v0.6.0` and corrected multilingual Whisper Tiny/Base download sizes.
+- Enforced per-model recording duration limits (up to 5 minutes) and exposed loaded Whisper languages in the offline language picker.
+- Standardized cloud STT request handling with shared TLS, same-origin redirect policy, timeouts, retry backoff, and cancellation.
+- Pinned GGUF model presets and TinyASR packs with SHA-256 verification that keeps existing installs intact on failure.
 
 ### Fixed
 - Hardened Groq LLM transcript framing, structured output handling, and reasoning parameters.
-- Resolved audio buffer lifetime and clang-tidy issues in cleanup and test code.
+- Hardened history persistence with atomic writes, symlink rejection, and recovery on clear.
+- Fixed a keyring read/write race in `ApiKeyStore` and removed raw response bodies from cloud error logs and messages.
+- Kept the cloud provider selector enabled when disconnected from the daemon and preserved history-save warnings on cleanup fallback.
 
 ## [1.1.0] - 2026-11-22
 
