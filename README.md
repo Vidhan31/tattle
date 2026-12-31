@@ -141,7 +141,7 @@ Open **Settings** in Tattle:
 - **Offline.** Download and select a model under **Offline Dictation**. For multilingual Whisper, load the model to see its language choices.
 - **Cloud.** Select a provider under **Cloud Settings**, enter your API key, and choose a model. Optional Groq cleanup sends eligible cloud transcripts to Groq, even if another provider transcribed the recording.
 
-Recordings stop after five minutes or at the active model’s shorter limit. For example, Sarvam Dictate accepts up to 30 seconds. See [speech model capabilities and recovery](ARCHITECTURE.md) for details.
+Recordings stop after five minutes or at the active model’s shorter limit. For example, Sarvam Dictate accepts up to 30 seconds.
 
 ### 2. Set shortcut
 - **Plasma 6, GNOME 48+:** Approve the portal shortcut prompt on first start. Supports toggle and push-to-talk.
