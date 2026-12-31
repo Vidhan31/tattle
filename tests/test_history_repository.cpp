@@ -113,6 +113,17 @@ private slots:
         QCOMPARE(loaded.last().text, u"Record 5"_s);
     }
 
+    void testExistingCustomDirectoryKeepsPermissions() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const auto path = tempDir.path();
+        QVERIFY(QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeGroup));
+        const auto original = QFile::permissions(path);
+        HistoryRepository repo(tempDir.filePath(u"history.json"_s));
+        QVERIFY(repo.appendRecord(u"Restricted"_s));
+        QCOMPARE(QFile::permissions(path), original);
+    }
+
     void testFilePermissionsRestrictedToOwner() {
         QTemporaryDir tempDir;
         QVERIFY(tempDir.isValid());
@@ -162,6 +173,9 @@ private slots:
         HistoryRepository repo(historyPath);
         QVERIFY(repo.loadRecords().isEmpty());
         QCOMPARE(repo.loadRecordsJson(), u"[]"_s);
+        QVERIFY(!repo.appendRecord(u"Keep original for recovery"_s));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray(R"({ "notAnArray": true })"));
     }
 
     void testFileLockingConcurrentLoad() {
@@ -176,8 +190,27 @@ private slots:
         externalLock.setStaleLockTime(5000);
         QVERIFY(externalLock.tryLock(1000));
 
-        // When locked externally, tryLock in loadRecords will wait or fail gracefully
+        QSignalSpy changed(&repo, &HistoryRepository::historyChanged);
+        QVERIFY(!repo.appendRecord(u"Must not overwrite"_s));
+        repo.clearHistory();
+        QCOMPARE(changed.count(), 0);
         externalLock.unlock();
+        QCOMPARE(repo.loadRecords().size(), 1);
+    }
+
+    void testClearHistoryRemovesDanglingSymLink() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString historyPath = tempDir.filePath(u"history.json"_s);
+        const QString missingTarget = tempDir.filePath(u"missing.json"_s);
+        QVERIFY(QFile::link(missingTarget, historyPath));
+        QVERIFY(QFileInfo(historyPath).isSymLink());
+
+        HistoryRepository repo(historyPath);
+        QVERIFY(!repo.appendRecord(u"Should fail on symlink"_s));
+        QVERIFY(repo.clearHistory());
+        QVERIFY(!QFileInfo(historyPath).isSymLink());
+        QVERIFY(repo.appendRecord(u"Recovered"_s));
         QCOMPARE(repo.loadRecords().size(), 1);
     }
 };

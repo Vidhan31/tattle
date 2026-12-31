@@ -84,17 +84,21 @@ TranscribeModelManager::~TranscribeModelManager() {
 }
 
 void TranscribeModelManager::initPresets() {
+    const QStringList cohereLanguages = {u"en"_s, u"ar"_s, u"zh"_s, u"nl"_s, u"fr"_s, u"de"_s, u"el"_s,
+                                         u"it"_s, u"ja"_s, u"ko"_s, u"pl"_s, u"pt"_s, u"es"_s, u"vi"_s};
     m_models = {
         TranscribeModelItem {
             .id = u"whisper-tiny.en"_s,
             .name = tr("Whisper Tiny (English)"),
             .fileName = u"whisper-tiny.en-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/main/whisper-tiny.en-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/whisper-tiny.en-gguf/resolve/9dd46e00ef0577e354e658c07b3ac5580e9cd211/whisper-tiny.en-Q8_0.gguf"_s,
             .sizeBytes = 45904544,
             .sizeFormatted = u"~44 MiB"_s,
             .memoryFormatted = u"~120 MB RAM/VRAM"_s,
             .description = tr("Fastest English dictation with lowest resource usage and minimal latency."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("e8c9b73c06344307d8b346e07fbe93dd88d894627854bcff31523f1ce44394fa")),
             .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
@@ -103,11 +107,14 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Whisper Tiny (Multilingual)"),
             .fileName = u"whisper-tiny-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/main/whisper-tiny-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/1bd61cda36bbd22c88fc5a33842498a6e1d30f45/whisper-tiny-Q8_0.gguf"_s,
             .sizeBytes = 45981088,
             .sizeFormatted = u"~44 MiB"_s,
             .memoryFormatted = u"~120 MB RAM/VRAM"_s,
             .description = tr("Ultra-fast multilingual dictation across 99+ languages."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("325b9c7997cd1eff81ef709d55766565e71be696130cc3a3d444713798706834")),
+            .languageSetting = SettingsKeys::kWhisperLanguage,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -115,11 +122,13 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Whisper Base (English)"),
             .fileName = u"whisper-base.en-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/whisper-base.en-gguf/resolve/main/whisper-base.en-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/whisper-base.en-gguf/resolve/0dd374130837de419035c77d76440aad61ca135c/whisper-base.en-Q8_0.gguf"_s,
             .sizeBytes = 84886208,
             .sizeFormatted = u"~81 MiB"_s,
             .memoryFormatted = u"~220 MB RAM/VRAM"_s,
             .description = tr("Fast English transcription with improved accuracy for general speech."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("3b46ca40bccbf7609c68d88a36d96077a04ca7c87f2060ede06f129fac3e7652")),
             .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
@@ -128,11 +137,14 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Whisper Base (Multilingual)"),
             .fileName = u"whisper-base-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/whisper-base-gguf/resolve/main/whisper-base-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/whisper-base-gguf/resolve/42fcd2077de47c36d779309e0e91b76ec620f56d/whisper-base-Q8_0.gguf"_s,
             .sizeBytes = 84962880,
             .sizeFormatted = u"~81 MiB"_s,
             .memoryFormatted = u"~220 MB RAM/VRAM"_s,
             .description = tr("Fast multilingual transcription with solid baseline accuracy."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("81c069428bc8a24551a8169cf31cf09bcfd9d4cf50389ae281323c9aa9648c81")),
+            .languageSetting = SettingsKeys::kWhisperLanguage,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -140,11 +152,14 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Whisper Small (Multilingual)"),
             .fileName = u"whisper-small-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/whisper-small-gguf/resolve/main/whisper-small-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/whisper-small-gguf/resolve/4afdc7942ecf1997f359deae48a63506b062eac4/whisper-small-Q8_0.gguf"_s,
             .sizeBytes = 269751136,
             .sizeFormatted = u"~257 MiB"_s,
             .memoryFormatted = u"~550 MB RAM/VRAM"_s,
             .description = tr("High accuracy multilingual model; recommended sweet spot for desktop dictation."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860")),
+            .languageSetting = SettingsKeys::kWhisperLanguage,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -152,11 +167,14 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Whisper Large v3 Turbo (Multilingual)"),
             .fileName = u"whisper-large-v3-turbo-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/main/whisper-large-v3-turbo-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/18ada752005f5fddef499256f9a458d0b37a203a/whisper-large-v3-turbo-Q8_0.gguf"_s,
             .sizeBytes = 886381728,
             .sizeFormatted = u"~845 MiB"_s,
             .memoryFormatted = u"~1.2 GB RAM/VRAM"_s,
             .description = tr("State-of-the-art multilingual accuracy with optimized 4-layer fast decoder."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220")),
+            .languageSetting = SettingsKeys::kWhisperLanguage,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -164,11 +182,13 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Parakeet TDT 0.6B (Multilingual)"),
             .fileName = u"parakeet-tdt-0.6b-v3-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/d8d8c32cb2017c57e5307767343e97870f8a7f53/parakeet-tdt-0.6b-v3-Q8_0.gguf"_s,
             .sizeBytes = 739508576,
             .sizeFormatted = u"~705 MiB"_s,
             .memoryFormatted = u"~1.0 GB RAM/VRAM"_s,
             .description = tr("High-speed FastConformer model for European languages and English."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7")),
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -183,6 +203,9 @@ void TranscribeModelManager::initPresets() {
             .description = tr("Compact 450M FastConformer model for 14 languages with optional clean mode."),
             .sha256 = QByteArray::fromHex(
                 QByteArrayLiteral("2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89")),
+            .languageHints = cohereLanguages,
+            .languageSetting = SettingsKeys::kCohereLanguage,
+            .transcriptStyleSetting = SettingsKeys::kCohereTranscriptStyle,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -197,6 +220,9 @@ void TranscribeModelManager::initPresets() {
             .description = tr("High-accuracy 2B FastConformer model for 14 languages with optional clean mode."),
             .sha256 = QByteArray::fromHex(
                 QByteArrayLiteral("5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca")),
+            .languageHints = cohereLanguages,
+            .languageSetting = SettingsKeys::kCohereLanguage,
+            .transcriptStyleSetting = SettingsKeys::kCohereTranscriptStyle,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
         TranscribeModelItem {
@@ -204,11 +230,13 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Moonshine Tiny (English)"),
             .fileName = u"moonshine-tiny-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/moonshine-tiny-gguf/resolve/main/moonshine-tiny-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/moonshine-tiny-gguf/resolve/c71a93b8f1cb2b7f7336f31bb54bc96960c16f41/moonshine-tiny-Q8_0.gguf"_s,
             .sizeBytes = 35466912,
             .sizeFormatted = u"~34 MiB"_s,
             .memoryFormatted = u"~100 MB RAM/VRAM"_s,
             .description = tr("Ultra-compact edge model designed for fast desktop dictation."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("2fd348d7b38f97d309cc3ec6848f3f57f537b80244950f07d2637e463f95a3a1")),
             .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}},
@@ -217,11 +245,13 @@ void TranscribeModelManager::initPresets() {
             .name = tr("Moonshine Base (English)"),
             .fileName = u"moonshine-base-Q8_0.gguf"_s,
             .downloadUrl =
-                u"https://huggingface.co/handy-computer/moonshine-base-gguf/resolve/main/moonshine-base-Q8_0.gguf"_s,
+                u"https://huggingface.co/handy-computer/moonshine-base-gguf/resolve/124f8cf8d3c1c56ad0f6ebc44aaafc0622e62d97/moonshine-base-Q8_0.gguf"_s,
             .sizeBytes = 77476480,
             .sizeFormatted = u"~74 MiB"_s,
             .memoryFormatted = u"~180 MB RAM/VRAM"_s,
             .description = tr("Balanced edge model with higher accuracy for English speech."),
+            .sha256 = QByteArray::fromHex(
+                QByteArrayLiteral("7f0027dfd857d310b63a85ef57cadf183da712cc374f85a648f8bc18aaa2efc8")),
             .englishOnly = true,
             .installedSizeFormatted = {},
             .speedFormatted = {}}};
@@ -230,7 +260,8 @@ void TranscribeModelManager::initPresets() {
     const QString baseUrl = u"https://raw.githubusercontent.com/dkaraush/tinyasr/"_s +
                             QStringLiteral(TATTLE_TINYASR_REVISION) + u"/models/"_s;
     const auto addTinyAsr = [this, &baseUrl](const QString& pack, const QString& name, qint64 bytes,
-                                             const QByteArray& sha256, const QString& description) {
+                                             const QByteArray& sha256, const QString& description,
+                                             const QStringList& hints) {
         const QString fileName = pack + u".tzf.gz"_s;
         m_models.append(TranscribeModelItem {
             .id = u"tinyasr-"_s + pack,
@@ -242,19 +273,23 @@ void TranscribeModelManager::initPresets() {
             .memoryFormatted = tr("~120 MB RAM"),
             .description = description,
             .sha256 = QByteArray::fromHex(sha256),
+            .languageHints = hints,
+            .languageSetting = SettingsKeys::kTinyAsrLanguage,
             .installedSizeFormatted = {},
             .speedFormatted = {},
         });
     };
     addTinyAsr(u"en-ru-uk"_s, tr("TinyASR (English, Russian, Ukrainian)"), 33400935,
                QByteArrayLiteral("5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"),
-               tr("Compact CPU model. Detects English, Russian, or Ukrainian once per recording."));
+               tr("Compact CPU model. Detects English, Russian, or Ukrainian once per recording."),
+               {u"en"_s, u"ru"_s, u"uk"_s});
     addTinyAsr(u"hi-mr-ur"_s, tr("TinyASR (Hindi, Marathi, Urdu)"), 31845599,
                QByteArrayLiteral("5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840"),
-               tr("Compact CPU model. Detects Hindi, Marathi, or Urdu once per recording."));
+               tr("Compact CPU model. Detects Hindi, Marathi, or Urdu once per recording."),
+               {u"hi"_s, u"mr"_s, u"ur"_s});
     addTinyAsr(u"bn"_s, tr("TinyASR (Bengali)"), 35834382,
                QByteArrayLiteral("acf676cdf33b97072f83224a5af7af105f1a4d86d7e448b6a4afc5d387cba791"),
-               tr("Compact CPU model for Bengali dictation."));
+               tr("Compact CPU model for Bengali dictation."), {});
 #endif
 }
 
@@ -733,8 +768,7 @@ void TranscribeModelManager::scanInstalledModels() {
 
 void TranscribeModelManager::cleanupOrphanedPartFiles() const {
     const QDir dir(modelsDirectory());
-    const auto partFiles = dir.entryList({u"*.part"_s}, QDir::Files);
-    for (const auto& part : partFiles) {
-        QFile::remove(dir.filePath(part));
+    for (const auto& model : m_models) {
+        QFile::remove(dir.filePath(model.fileName + u".part"_s));
     }
 }

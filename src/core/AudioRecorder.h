@@ -1,5 +1,7 @@
 #pragma once
 
+#include "RecordingFormat.h"
+
 #include <QAudioFormat>
 #include <QByteArray>
 #include <QObject>
@@ -27,6 +29,7 @@ public:
     QString statusMessage() const;
     qreal audioLevel() const;
 
+    static constexpr std::chrono::milliseconds kMaxRecordingDuration = RecordingFormat::maxDuration;
     void setMaxRecordingDuration(std::chrono::milliseconds duration);
     [[nodiscard]] std::chrono::milliseconds maxRecordingDuration() const;
 
@@ -78,7 +81,6 @@ private:
     QTimer* m_maxDurationTimer = nullptr;
     std::chrono::milliseconds m_maxRecordingDuration {kMaxRecordingDuration};
 
-    static constexpr int kSampleRate = 16000;
+    static constexpr int kSampleRate = RecordingFormat::sampleRate;
     static constexpr int kChannelCount = 1;
-    static constexpr auto kMaxRecordingDuration = std::chrono::minutes(5);
 };

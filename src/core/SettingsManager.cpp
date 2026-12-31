@@ -2,6 +2,8 @@
 
 #include "LoggingCategories.h"
 
+#include "common/SarvamLanguages.h"
+
 #include <QDebug>
 #include <QSettings>
 
@@ -9,6 +11,13 @@
 #include <cmath>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+// Only these public preferences live outside the typed settings groups.
+bool isModelPreference(QStringView key) {
+    return SettingsKeys::isOfflineLanguageKey(key) || key == SettingsKeys::kCohereTranscriptStyle;
+}
+} // namespace
 
 SettingsManager::SettingsManager(QObject* parent)
     : QObject(parent) {
@@ -146,7 +155,8 @@ void SettingsManager::load() {
 
     SarvamSttConfig newSarvam;
     newSarvam.model = settings.value(SettingsKeys::kSarvamModel.toString(), QString()).toString().trimmed();
-    newSarvam.language = settings.value(SettingsKeys::kSarvamLanguage.toString(), u"auto"_s).toString();
+    newSarvam.language =
+        SarvamLanguages::normalize(settings.value(SettingsKeys::kSarvamLanguage.toString()).toString());
     newSarvam.mode =
         validateSarvamMode(settings.value(SettingsKeys::kSarvamMode.toString(), u"transcribe"_s).toString());
     newSarvam.stylePreset =
@@ -482,6 +492,7 @@ void SettingsManager::setMetaMusaModel(const QString& model) {
 
 void SettingsManager::setSarvamSttConfig(const SarvamSttConfig& config) {
     SarvamSttConfig validated = config;
+    validated.language = SarvamLanguages::normalize(validated.language);
     validated.mode = validateSarvamMode(validated.mode);
     validated.stylePreset = validateSarvamStylePreset(validated.stylePreset);
     if (m_sarvamSttConfig == validated) {
@@ -512,7 +523,7 @@ void SettingsManager::setSarvamModel(const QString& model) {
 }
 
 void SettingsManager::setSarvamLanguage(const QString& language) {
-    const QString trimmed = language.trimmed();
+    const QString trimmed = SarvamLanguages::normalize(language);
     if (m_sarvamSttConfig.language != trimmed) {
         m_sarvamSttConfig.language = trimmed;
         QSettings settings;
@@ -975,7 +986,7 @@ void SettingsManager::setSetting(const QString& key, const QVariant& value) {
         setActiveProvider(value.toString());
     } else if (key == SettingsKeys::kTranscribeSelectedModel) {
         setTranscribeSelectedModel(value.toString());
-    } else {
+    } else if (isModelPreference(key)) {
         QSettings settings;
         settings.setValue(key, value);
         settings.sync();
@@ -1092,8 +1103,10 @@ QVariant SettingsManager::getSetting(const QString& key, const QVariant& default
         return m_transcribeConfig.selectedModel;
     }
 
-    const QSettings settings;
-    return settings.value(key, defaultValue);
+    if (isModelPreference(key)) {
+        return QSettings().value(key, defaultValue);
+    }
+    return defaultValue;
 }
 
 QVariantMap SettingsManager::allSettings() const {
@@ -1139,10 +1152,9 @@ QVariantMap SettingsManager::allSettings() const {
     map.insert(SettingsKeys::kNotificationsSystem.toString(), m_notificationConfig.systemNotificationsEnabled);
     map.insert(SettingsKeys::kCloudActiveProvider.toString(), m_cloudRouterConfig.activeProvider);
     map.insert(SettingsKeys::kTranscribeSelectedModel.toString(), m_transcribeConfig.selectedModel);
-    const QString tinyAsrLanguageKey = SettingsKeys::kTinyAsrLanguage.toString();
-    map.insert(tinyAsrLanguageKey, getSetting(tinyAsrLanguageKey, u"auto"_s));
-    const QString cohereLanguageKey = SettingsKeys::kCohereLanguage.toString();
-    map.insert(cohereLanguageKey, getSetting(cohereLanguageKey, u"auto"_s));
+    for (const auto key : SettingsKeys::kOfflineLanguageKeys) {
+        map.insert(key.toString(), getSetting(key.toString(), u"auto"_s));
+    }
     const QString cohereTranscriptStyleKey = SettingsKeys::kCohereTranscriptStyle.toString();
     map.insert(cohereTranscriptStyleKey, getSetting(cohereTranscriptStyleKey, u"verbatim"_s));
     return map;

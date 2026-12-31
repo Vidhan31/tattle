@@ -1,15 +1,33 @@
 #include "CloudResponseParser.h"
 
+#include <QCoreApplication>
 #include <QHttpHeaders>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkRequest>
 
 #include <cmath>
+#include <limits>
 
 using namespace Qt::StringLiterals;
 
 namespace CloudResponseParser {
+
+QString safeErrorMessage(const CloudApiResponse& response, const QString& provider) {
+    // Provider error details may echo transcript text, prompts or credentials.
+    if (response.isRateLimited) {
+        return QCoreApplication::translate("CloudResponseParser", "%1 rate limit reached. Please try again later.")
+            .arg(provider);
+    }
+    if (response.httpStatus > 0) {
+        return QCoreApplication::translate("CloudResponseParser", "%1 request failed (HTTP %2).")
+            .arg(provider)
+            .arg(response.httpStatus);
+    }
+    return QCoreApplication::translate("CloudResponseParser",
+                                       "Could not connect to %1. Check your connection and try again.")
+        .arg(provider);
+}
 
 int parseRetryAfterSeconds(const QByteArray& raw) {
     if (raw.isEmpty()) {
@@ -21,7 +39,8 @@ int parseRetryAfterSeconds(const QByteArray& raw) {
     }
     bool ok = false;
     const double val = str.toDouble(&ok);
-    if (ok && val > 0.0) {
+    constexpr int kMaxRetryAfterSeconds = std::numeric_limits<int>::max() / 1000;
+    if (ok && val > 0.0 && val <= kMaxRetryAfterSeconds) {
         return static_cast<int>(std::ceil(val));
     }
     return 0;

@@ -2,6 +2,8 @@
 
 #include <QStringView>
 
+#include <array>
+
 namespace SettingsKeys {
 
 inline constexpr QStringView kSpeechBackend = u"Speech/Backend";
@@ -13,6 +15,18 @@ inline constexpr QStringView kSpeechCleanupMode = u"Speech/CleanupMode";
 inline constexpr QStringView kTranscribeSelectedModel = u"Transcribe/SelectedModel";
 inline constexpr QStringView kTinyAsrLanguage = u"Transcribe/TinyAsrLanguage";
 inline constexpr QStringView kCohereLanguage = u"Transcribe/CohereLanguage";
+inline constexpr QStringView kWhisperLanguage = u"Transcribe/WhisperLanguage";
+inline constexpr std::array kOfflineLanguageKeys {kTinyAsrLanguage, kCohereLanguage, kWhisperLanguage};
+
+inline constexpr bool isOfflineLanguageKey(QStringView key) {
+    for (const auto candidate : kOfflineLanguageKeys) {
+        if (key == candidate) {
+            return true;
+        }
+    }
+    return false;
+}
+
 inline constexpr QStringView kCohereTranscriptStyle = u"Transcribe/CohereTranscriptStyle";
 
 inline constexpr QStringView kCloudActiveProvider = u"Cloud/ActiveProvider";

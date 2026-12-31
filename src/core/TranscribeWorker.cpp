@@ -39,8 +39,7 @@ void TranscribeWorker::cleanupContext() {
         m_model = nullptr;
     }
     m_activeDevice.clear();
-    m_maxAudioMs = 0;
-    m_supportsTranscriptStyle = false;
+    m_capabilities = {};
 }
 
 void TranscribeWorker::loadModel(uint64_t loadRequestId, const QString& modelPath, bool useGpu) {
@@ -73,7 +72,7 @@ void TranscribeWorker::loadModel(uint64_t loadRequestId, const QString& modelPat
         }
         m_tinyAsr = std::move(model);
         m_activeDevice = u"CPU"_s;
-        emit modelLoaded(loadRequestId, modelPath, true, QString(), m_activeDevice);
+        emit modelLoaded(loadRequestId, modelPath, true, QString(), m_activeDevice, m_capabilities);
         return;
     }
 #endif
@@ -142,9 +141,12 @@ void TranscribeWorker::loadModel(uint64_t loadRequestId, const QString& modelPat
     transcribe_capabilities caps;
     transcribe_capabilities_init(&caps);
     if (transcribe_model_get_capabilities(m_model, &caps) == TRANSCRIBE_OK) {
-        m_maxAudioMs = caps.max_audio_ms;
+        m_capabilities.maxAudioMs = caps.max_audio_ms;
+        for (int i = 0; i < caps.n_languages; ++i) {
+            m_capabilities.languages.append(QString::fromUtf8(caps.languages[i]));
+        }
     }
-    m_supportsTranscriptStyle = transcribe_model_supports(m_model, TRANSCRIBE_FEATURE_TRANSCRIPT_STYLE);
+    m_capabilities.supportsTranscriptStyle = transcribe_model_supports(m_model, TRANSCRIBE_FEATURE_TRANSCRIPT_STYLE);
 
     const char* backend = transcribe_model_backend(m_model);
     const QString backendStr = backend ? QString::fromUtf8(backend).toUpper() : u"CPU"_s;
@@ -161,7 +163,7 @@ void TranscribeWorker::loadModel(uint64_t loadRequestId, const QString& modelPat
     }
 
     qCDebug(lcSpeech) << "TranscribeWorker: Model loaded successfully. Active device:" << m_activeDevice;
-    emit modelLoaded(loadRequestId, modelPath, true, QString(), m_activeDevice);
+    emit modelLoaded(loadRequestId, modelPath, true, QString(), m_activeDevice, m_capabilities);
 }
 
 void TranscribeWorker::unloadModel(uint64_t unloadRequestId) {
@@ -282,12 +284,12 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
 #endif
 
     const auto audioDurationMs = static_cast<int64_t>((pcmf32.size() * 1000ULL) / 16000ULL);
-    if (m_maxAudioMs > 0 && audioDurationMs > m_maxAudioMs) {
+    if (m_capabilities.maxAudioMs > 0 && audioDurationMs > m_capabilities.maxAudioMs) {
         qCWarning(lcSpeech) << "TranscribeWorker: Input audio duration" << audioDurationMs << "ms exceeds model limit"
-                            << m_maxAudioMs << "ms";
+                            << m_capabilities.maxAudioMs << "ms";
         emit transcriptionFailed(requestId, tr("Audio duration (%1s) exceeds model limit (%2s)")
                                                 .arg(audioDurationMs / 1000.0, 0, 'f', 1)
-                                                .arg(m_maxAudioMs / 1000.0, 0, 'f', 1));
+                                                .arg(m_capabilities.maxAudioMs / 1000.0, 0, 'f', 1));
         return;
     }
 
@@ -299,7 +301,7 @@ void TranscribeWorker::transcribe(uint64_t requestId, const QByteArray& wavData,
     rparams.itn = TRANSCRIBE_ITN_MODE_DEFAULT;
     rparams.diarize = TRANSCRIBE_DIARIZE_MODE_DEFAULT;
 
-    if (m_supportsTranscriptStyle) {
+    if (m_capabilities.supportsTranscriptStyle) {
         const QString style = transcriptStyle.trimmed().toLower();
         if (style == u"clean"_s) {
             rparams.transcript_style = TRANSCRIBE_TRANSCRIPT_STYLE_CLEAN;

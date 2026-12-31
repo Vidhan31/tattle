@@ -1,15 +1,9 @@
 #pragma once
 
-#include <QElapsedTimer>
-#include <QNetworkAccessManager>
+#include "ModelDownloader.h"
+
 #include <QObject>
-#include <QPointer>
 #include <QString>
-
-#include <memory>
-
-class QFile;
-class QNetworkReply;
 
 class CleanupModelManager : public QObject {
     Q_OBJECT
@@ -37,7 +31,6 @@ public:
     static constexpr const char* kBundleDirName = "cleanup";
 
     explicit CleanupModelManager(QObject* parent = nullptr);
-    ~CleanupModelManager() override;
 
     void setModelsRootDirectory(const QString& rootDir);
     [[nodiscard]] QString modelsRootDirectory() const;
@@ -75,27 +68,15 @@ signals:
     void lastErrorChanged();
 
 private:
-    void onReadyRead();
-    void onDownloadProgress(qint64 received, qint64 total);
-    void onDownloadFinished();
-    void cleanupTransfer(bool removeTempFile);
     void setLastError(const QString& error);
     bool installArchiveAtomic(const QString& archivePath, QString& outError);
     [[nodiscard]] QString resolveActiveBundlePath() const;
 
-    QNetworkAccessManager m_nam;
-    QPointer<QNetworkReply> m_reply;
-    std::unique_ptr<QFile> m_tempFile;
-
+    ModelDownloader m_downloader;
     QString m_modelsRootDir;
     QString m_tempArchivePath;
     QString m_activeBundlePath;
-    QString m_abortReason;
     QString m_lastError;
-
     bool m_isInstalled = false;
-    bool m_isDownloading = false;
     qreal m_progress = 0.0;
-    qint64 m_bytesReceived = 0;
-    qint64 m_totalBytes = kExpectedArchiveSizeBytes;
 };

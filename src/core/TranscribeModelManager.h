@@ -5,6 +5,7 @@
 #include <QAbstractListModel>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include <cstdint>
 #include <memory>
@@ -23,6 +24,10 @@ struct TranscribeModelItem {
     QString description;
     QByteArray sha256 {};
     bool englishOnly = false;
+    // A language setting with no static list uses the loaded model's languages.
+    QStringList languageHints {};
+    QStringView languageSetting {};
+    QStringView transcriptStyleSetting {};
     bool isInstalled = false;
     qint64 installedSizeBytes = 0;
     QString installedSizeFormatted;

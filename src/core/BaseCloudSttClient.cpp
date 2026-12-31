@@ -6,9 +6,12 @@
 #include "CloudResponseParser.h"
 #include "NetworkTlsHelper.h"
 #include "SettingsManager.h"
+#include "WavDecoder.h"
 
+#include <QHttpMultiPart>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QRegularExpression>
 #include <QSslError>
 #include <QTimer>
 
@@ -21,8 +24,8 @@ BaseCloudSttClient::BaseCloudSttClient(QString providerLogName, QString provider
                                        std::chrono::milliseconds transferTimeout, QObject* parent)
     : AbstractCloudSttClient(parent)
     , m_nam(new QNetworkAccessManager(this))
+    , m_transferTimeout(transferTimeout)
     , m_retryCountdownTimer(new QTimer(this))
-    , m_retryTimer(new QTimer(this))
     , m_providerLogName(std::move(providerLogName))
     , m_providerDisplayName(std::move(providerDisplayName)) {
     NetworkTlsHelper::ensureSystemProxyConfigured();
@@ -44,10 +47,12 @@ BaseCloudSttClient::BaseCloudSttClient(QString providerLogName, QString provider
         }
     });
 
-    m_retryTimer->setSingleShot(true);
-    connect(m_retryTimer, &QTimer::timeout, this, [this]() {
-        if (!m_cancelled && !m_lastWavData.isEmpty()) {
-            sendTranscribeRequest();
+    connect(&m_requestRunner, &HttpRequestRunner::busyChanged, this, &AbstractSttClient::busyChanged);
+    connect(&m_requestRunner, &HttpRequestRunner::retryRequested, this, &BaseCloudSttClient::dispatch);
+    connect(&m_requestRunner, &HttpRequestRunner::responseReady, this, &BaseCloudSttClient::handleApiResponse);
+    connect(this, &BaseCloudSttClient::apiKeyChanged, this, [this]() {
+        if (m_errorCategory == ErrorCategory::InvalidApiKey) {
+            setLastError({}, ErrorCategory::None);
         }
     });
 }
@@ -159,11 +164,11 @@ bool BaseCloudSttClient::isReady() const {
 }
 
 bool BaseCloudSttClient::isBusy() const {
-    return m_busy;
+    return m_requestRunner.isBusy();
 }
 
 bool BaseCloudSttClient::isCancelled() const {
-    return m_cancelled;
+    return m_requestRunner.isCancelled();
 }
 
 void BaseCloudSttClient::activate() {
@@ -184,13 +189,6 @@ void BaseCloudSttClient::onApiKeySetChanged() {
         emit isApiKeyInvalidChanged();
     }
     emit readyChanged();
-}
-
-void BaseCloudSttClient::setBusy(bool busy) {
-    if (m_busy != busy) {
-        m_busy = busy;
-        emit busyChanged();
-    }
 }
 
 void BaseCloudSttClient::setLastError(const QString& error, ErrorCategory category) {
@@ -228,112 +226,110 @@ void BaseCloudSttClient::setRetrySecondsRemaining(int seconds) {
 }
 
 void BaseCloudSttClient::cancel() {
-    const bool wasBusy = m_busy;
-    if (m_retryTimer) {
-        m_retryTimer->stop();
-    }
-    if (m_currentReply) {
-        m_currentReply->abort();
-        m_currentReply = nullptr;
-    }
-    m_cancelled = true;
     m_retryCountdownTimer->stop();
     setRetrySecondsRemaining(0);
     m_lastWavData.clear();
-    m_retryCount = 0;
-    setBusy(false);
-    if (wasBusy) {
-        emit busyChanged();
-    }
+    m_requestRunner.cancel();
 }
 
 void BaseCloudSttClient::retryLast() {
     if (!m_lastWavData.isEmpty() && !isBusy()) {
-        if (m_retryTimer) {
-            m_retryTimer->stop();
-        }
-        m_cancelled = false;
-        m_retryCount = 0;
-        sendTranscribeRequest();
+        transcribe(m_lastWavData);
     }
 }
 
 void BaseCloudSttClient::transcribe(const QByteArray& wavData) {
     if (isBusy()) {
-        qCDebug(lcNetwork) << m_providerLogName << "transcribe ignored, request already in progress";
-        setLastError(u"A transcription request is already in progress"_s, ErrorCategory::GeneralError);
         return;
     }
-
-    if (!isApiKeySet()) {
-        qWarning() << m_providerLogName << "Attempted transcribe without an API key";
-        const QString err = u"%1 API key is not set"_s.arg(m_providerDisplayName);
-        setLastError(err, ErrorCategory::InvalidApiKey);
-        emit errorOccurred(m_lastError);
-        return;
-    }
-
     if (wavData.isEmpty()) {
-        qWarning() << m_providerLogName << "Attempted transcribe with empty audio data";
-        setLastError(u"No audio data to transcribe"_s, ErrorCategory::GeneralError);
+        setLastError(tr("No audio data to transcribe"));
         emit errorOccurred(m_lastError);
         return;
     }
-
-    if (m_retryTimer) {
-        m_retryTimer->stop();
+    m_lastWavData = WavDecoder::speechWav(wavData);
+    if (m_lastWavData.isEmpty()) {
+        setLastError(tr("Could not convert microphone audio for transcription."));
+        emit errorOccurred(m_lastError);
+        return;
     }
-    m_cancelled = false;
-    m_retryCount = 0;
-    m_lastWavData = wavData;
+    const auto limit = maxAudioDuration().value_or(RecordingFormat::maxDuration);
+    const auto maxFrames = RecordingFormat::sampleRate * limit.count() / 1000;
+    if (m_lastWavData.size() - RecordingFormat::headerSize > maxFrames * 2) {
+        m_lastWavData.clear();
+        setLastError(
+            tr("Audio exceeds the %1-second limit for %2.").arg(limit.count() / 1000.0).arg(m_providerDisplayName));
+        emit errorOccurred(m_lastError);
+        return;
+    }
+    m_retryCountdownTimer->stop();
+    setRetrySecondsRemaining(0);
+    m_requestRunner.prepareNewRequest();
+    dispatch();
+}
 
+void BaseCloudSttClient::dispatch() {
+    if (isCancelled()) {
+        return;
+    }
+    if (!isApiKeySet()) {
+        setLastError(tr("%1 API key is not set").arg(m_providerDisplayName), ErrorCategory::InvalidApiKey);
+        m_requestRunner.reset();
+        emit errorOccurred(m_lastError);
+        return;
+    }
+    setLastError({}, ErrorCategory::None);
+    m_dispatchedResult = {};
+    m_dispatchedResult.isCloud = true;
+    m_dispatchedResult.alreadyFormatted = handlesSmartFormatting();
     sendTranscribeRequest();
 }
 
-bool BaseCloudSttClient::shouldRetry(const CloudApiResponse& res) const {
-    if (m_cancelled || m_retryCount >= kMaxRetries || res.isSuccess) {
-        return false;
+QStringList BaseCloudSttClient::vocabularyTerms(const QString& vocabulary) {
+    static const QRegularExpression separator(u"[,;\n\r]+"_s);
+    QStringList terms;
+    for (const QString& term : vocabulary.split(separator, Qt::SkipEmptyParts)) {
+        const auto trimmed = term.trimmed();
+        if (!trimmed.isEmpty()) {
+            terms.append(trimmed);
+        }
     }
-    if (res.isRateLimited && res.retryAfterSeconds > 0 && res.retryAfterSeconds <= kMaxTransientRetryAfterSec) {
-        return true;
-    }
-    if (res.httpStatus >= 500 && res.httpStatus <= 599) {
-        return true;
-    }
-    switch (res.networkError) {
-        case QNetworkReply::RemoteHostClosedError:
-        case QNetworkReply::TemporaryNetworkFailureError:
-        case QNetworkReply::TimeoutError:
-        case QNetworkReply::NetworkSessionFailedError:
-            return true;
-        default:
-            break;
-    }
-    return false;
+    return terms;
 }
 
-int BaseCloudSttClient::calculateRetryDelayMs(const CloudApiResponse& res) {
-    if (res.isRateLimited && res.retryAfterSeconds > 0) {
-        return res.retryAfterSeconds * 1000;
-    }
-    return kDefaultDelayMs;
+void BaseCloudSttClient::prepareRequest(QNetworkRequest& request) const {
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::SameOriginRedirectPolicy);
+    NetworkTlsHelper::applySecureTls(request);
+    request.setTransferTimeout(m_transferTimeout);
+}
+
+void BaseCloudSttClient::postRequest(QNetworkRequest request, QHttpMultiPart* parts) {
+    prepareRequest(request);
+    auto* reply = m_nam->post(request, parts);
+    parts->setParent(reply);
+    m_requestRunner.trackReply(reply);
+}
+
+void BaseCloudSttClient::postRequest(QNetworkRequest request, const QByteArray& payload) {
+    prepareRequest(request);
+    m_requestRunner.trackReply(m_nam->post(request, payload));
 }
 
 AbstractCloudSttClient::ErrorCategory BaseCloudSttClient::classifyCommonError(const CloudApiResponse& res,
                                                                               QString& outMessage,
                                                                               const QString& providerDisplayName) {
     ErrorCategory cat = ErrorCategory::GeneralError;
-    outMessage = res.errorMessage;
+    outMessage = CloudResponseParser::safeErrorMessage(res, providerDisplayName);
 
     if (res.httpStatus == 401 || res.httpStatus == 403 ||
-        outMessage.contains(u"API_KEY_INVALID"_s, Qt::CaseInsensitive) ||
-        outMessage.contains(u"Invalid API Key"_s, Qt::CaseInsensitive) ||
-        outMessage.contains(u"API key not valid"_s, Qt::CaseInsensitive)) {
+        res.errorMessage.contains(u"API_KEY_INVALID"_s, Qt::CaseInsensitive) ||
+        res.errorMessage.contains(u"Invalid API Key"_s, Qt::CaseInsensitive) ||
+        res.errorMessage.contains(u"API key not valid"_s, Qt::CaseInsensitive)) {
         cat = ErrorCategory::InvalidApiKey;
         outMessage = tr("Invalid API Key. Please check your %1 API key in Settings.").arg(providerDisplayName);
-    } else if (res.httpStatus == 402 || outMessage.contains(u"billing"_s, Qt::CaseInsensitive) ||
-               outMessage.contains(u"insufficient_quota"_s, Qt::CaseInsensitive) ||
-               outMessage.contains(u"payment_required"_s, Qt::CaseInsensitive)) {
+    } else if (res.httpStatus == 402 || res.errorMessage.contains(u"billing"_s, Qt::CaseInsensitive) ||
+               res.errorMessage.contains(u"insufficient_quota"_s, Qt::CaseInsensitive) ||
+               res.errorMessage.contains(u"payment_required"_s, Qt::CaseInsensitive)) {
         cat = ErrorCategory::BillingError;
         outMessage =
             tr("Billing error. Please verify your %1 account balance or payment details.").arg(providerDisplayName);
@@ -356,38 +352,8 @@ AbstractCloudSttClient::ErrorCategory BaseCloudSttClient::classifyError(const Cl
 }
 
 void BaseCloudSttClient::handleApiResponse(const CloudApiResponse& res) {
-    m_currentReply = nullptr;
-
-    qCDebug(lcNetwork) << m_providerLogName << "HTTP response received -> Status:" << res.httpStatus
-                       << "Elapsed time:" << res.latencyMs << "ms";
-
-    if (m_cancelled || res.networkError == QNetworkReply::OperationCanceledError) {
-        qCDebug(lcNetwork) << m_providerLogName << ": Request cancelled/aborted, ignoring response";
-        if (m_retryTimer) {
-            m_retryTimer->stop();
-        }
-        setBusy(false);
-        return;
-    }
-
+    qCDebug(lcNetwork) << m_providerLogName << "HTTP status:" << res.httpStatus << "Elapsed ms:" << res.latencyMs;
     if (!res.isSuccess) {
-        if (shouldRetry(res) && !m_lastWavData.isEmpty()) {
-            ++m_retryCount;
-            const int delayMs = calculateRetryDelayMs(res);
-            qCDebug(lcNetwork) << m_providerLogName << ": Transient error encountered (Status:" << res.httpStatus
-                               << "Error:" << res.networkError << "). Scheduling retry in" << delayMs << "ms (Attempt"
-                               << m_retryCount << "/" << kMaxRetries << ")";
-            if (m_retryTimer) {
-                m_retryTimer->start(delayMs);
-            }
-            return;
-        }
-
-        if (m_retryTimer) {
-            m_retryTimer->stop();
-        }
-        setBusy(false);
-
         QString errorText;
         const ErrorCategory cat = classifyError(res, errorText);
 
@@ -396,47 +362,31 @@ void BaseCloudSttClient::handleApiResponse(const CloudApiResponse& res) {
             m_retryCountdownTimer->start();
         }
 
-        qWarning() << m_providerLogName << "error:" << errorText << "Category:" << static_cast<int>(cat)
-                   << "Raw body:" << NetworkTlsHelper::redactedBodyPreview(res.rawBody);
+        qCWarning(lcNetwork) << m_providerLogName << "Request failed, HTTP status:" << res.httpStatus
+                             << "network error:" << res.networkError << "category:" << static_cast<int>(cat);
         setLastError(errorText, cat);
+        m_requestRunner.reset();
         emit errorOccurred(errorText);
         return;
     }
 
-    if (m_retryTimer) {
-        m_retryTimer->stop();
-    }
-    m_lastWavData.clear();
-    m_retryCountdownTimer->stop();
-    setRetrySecondsRemaining(0);
-    setBusy(false);
-
     QString text;
-    if (!parseTranscript(res, text) || text.isEmpty()) {
-        qWarning() << m_providerLogName << ": Empty transcription text in response";
-        const QString err = u"%1 API returned empty transcription"_s.arg(m_providerDisplayName);
+    if (!parseTranscript(res, text) || text.trimmed().isEmpty()) {
+        const QString err = tr("%1 API returned empty transcription").arg(m_providerDisplayName);
         setLastError(err, ErrorCategory::GeneralError);
+        m_requestRunner.reset();
         emit errorOccurred(err);
         return;
     }
 
-    qCDebug(lcNetwork) << m_providerLogName << ": Transcription successfully received -> Length:" << text.size()
-                       << "chars";
-
-    m_lastResult = buildTranscriptionResult(text);
+    m_lastWavData.clear();
+    m_lastResult = m_dispatchedResult;
+    m_lastResult.text = text;
     setLastError({}, ErrorCategory::None);
+    m_requestRunner.reset();
     emit transcriptionReady(text);
 }
 
 TranscriptionResult BaseCloudSttClient::lastTranscriptionResult() const {
     return m_lastResult;
-}
-
-TranscriptionResult BaseCloudSttClient::buildTranscriptionResult(const QString& text) const {
-    TranscriptionResult r;
-    r.text = text;
-    r.isCloud = true;
-    r.providerId = m_providerDisplayName.toLower();
-    r.alreadyFormatted = handlesSmartFormatting();
-    return r;
 }

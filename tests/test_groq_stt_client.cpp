@@ -6,6 +6,7 @@
 #include "mock_network_access_manager.h"
 
 #include <QCoreApplication>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTest>
@@ -223,6 +224,24 @@ private slots:
         QVERIFY(errorSpy.count() >= 1);
     }
 
+    void testErrorDoesNotExposeProviderPayload() {
+        GroqSttClient client;
+        client.setApiKey(u"gsk_valid_key"_s);
+        auto* network = new MockNetworkAccessManager(&client);
+        network->nextStatusCode = 400;
+        network->nextResponseData = R"({"error":{"message":"Unrecognized input PRIVATE_SENTINEL"}})";
+        client.setNetworkAccessManager(network);
+        QSignalSpy errorSpy(&client, &AbstractSttClient::errorOccurred);
+        QTest::failOnWarning(QRegularExpression(u".*PRIVATE_SENTINEL.*"_s));
+
+        client.transcribe(QByteArray("RIFFfakeWavData"));
+
+        QTRY_COMPARE(errorSpy.count(), 1);
+        QVERIFY(!client.lastError().isEmpty());
+        QVERIFY(!client.lastError().contains(u"PRIVATE_SENTINEL"_s));
+        QCOMPARE(errorSpy.first().first().toString(), client.lastError());
+    }
+
     void testTranscribeUnauthorized401() {
         GroqSttClient client;
         client.setApiKey(u"gsk_invalid_key"_s);
@@ -258,6 +277,40 @@ private slots:
         QCOMPARE(errorSpy.first().at(0).toString(), u"Groq API returned empty transcription"_s);
     }
 
+    void testDetectedEnglishEnablesLocalCleanup() {
+        GroqSttClient client;
+        client.setLanguage(u"auto"_s);
+        client.setApiKey(u"gsk_test"_s);
+        MockNetworkAccessManager network;
+        network.nextResponseData = R"({"text":"hello","language":"English"})";
+        client.setNetworkAccessManager(&network);
+        QSignalSpy ready(&client, &AbstractSttClient::transcriptionReady);
+        client.transcribe("audio");
+        QTRY_COMPARE(ready.count(), 1);
+        QVERIFY(network.lastOutgoingData.contains("verbose_json"));
+        const auto result = client.lastTranscriptionResult();
+        QCOMPARE(result.languageSource, TranscriptionResult::LanguageSource::Detected);
+        QVERIFY(result.isEstablishedEnglish());
+    }
+
+    void testTransientFailureRecoversOnce() {
+        GroqSttClient client;
+        client.setApiKey(u"gsk_test"_s);
+        MockNetworkAccessManager network;
+        network.nextStatusCode = 503;
+        client.setNetworkAccessManager(&network);
+        QSignalSpy ready(&client, &AbstractSttClient::transcriptionReady);
+        QSignalSpy errors(&client, &AbstractSttClient::errorOccurred);
+        client.transcribe("audio");
+        network.nextStatusCode = 200;
+        network.nextResponseData = R"({"text":"recovered"})";
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(ready.first().first().toString(), u"recovered"_s);
+        QCOMPARE(errors.count(), 0);
+        QCOMPARE(network.requestCount, 2);
+        QVERIFY(!client.isBusy());
+    }
+
     void testCancelResetsState() {
         GroqSttClient client;
         client.setApiKey(u"gsk_valid_key"_s);
@@ -267,9 +320,18 @@ private slots:
 
         QSignalSpy spyBusy(&client, &GroqSttClient::busyChanged);
 
+        client.transcribe("first");
         client.cancel();
+        QCOMPARE(spyBusy.count(), 2);
         QCOMPARE(client.isBusy(), false);
         QCOMPARE(client.isCancelled(), true);
+        mockNam->nextResponseData = R"({"text":"second"})";
+        QSignalSpy ready(&client, &AbstractSttClient::transcriptionReady);
+        QSignalSpy errors(&client, &AbstractSttClient::errorOccurred);
+        client.transcribe("new audio");
+        QTRY_COMPARE(ready.count(), 1);
+        QCOMPARE(ready.first().first().toString(), u"second"_s);
+        QCOMPARE(errors.count(), 0);
     }
 };
 

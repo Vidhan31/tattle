@@ -346,6 +346,7 @@ AbstractSttClient* CompositeSttEngine::activeSttClient() const {
 }
 
 void CompositeSttEngine::transcribe(const QByteArray& wavData) {
+    setLastError({});
     m_lastWavData = wavData;
     auto* client = activeSttClient();
     if (!client) {
@@ -361,6 +362,7 @@ void CompositeSttEngine::transcribe(const QByteArray& wavData) {
 }
 
 void CompositeSttEngine::cancel() {
+    m_lastWavData.clear();
     if (auto* client = activeSttClient()) {
         client->cancel();
     }
@@ -435,6 +437,7 @@ void CompositeSttEngine::onActiveClientTranscriptionReady(const QString& text) {
         return;
     }
 
+    m_lastWavData.clear();
     m_isBusy = false;
     emit busyChanged();
     emit transcriptionReady(text);

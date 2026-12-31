@@ -21,6 +21,7 @@ private slots:
         QTest::newRow("suffix_s_uppercase") << QByteArray("3S") << 3;
         QTest::newRow("fractional_ceil") << QByteArray("1.2") << 2;
         QTest::newRow("fractional_suffix_s") << QByteArray("0.1s") << 1;
+        QTest::newRow("overflow") << QByteArray("1e100") << 0;
         QTest::newRow("negative") << QByteArray("-5") << 0;
         QTest::newRow("whitespace") << QByteArray("  7  ") << 7;
         QTest::newRow("invalid_garbage") << QByteArray("garbage_text") << 0;

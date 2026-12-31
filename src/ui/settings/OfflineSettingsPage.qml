@@ -57,104 +57,6 @@ Item {
                                                                                    "tinyasr-") : 0
             readonly property int allTotal: (ModelCatalog.revision >= 0) ? ModelCatalog.totalCountForPrefix("") : 0
 
-            readonly property var tinyAsrIndicLanguages: [
-                {
-                    name: qsTr("Auto-detect"),
-                    code: "auto"
-                },
-                {
-                    name: qsTr("Hindi"),
-                    code: "hi"
-                },
-                {
-                    name: qsTr("Marathi"),
-                    code: "mr"
-                },
-                {
-                    name: qsTr("Urdu"),
-                    code: "ur"
-                }
-            ]
-            readonly property var tinyAsrEuropeanLanguages: [
-                {
-                    name: qsTr("Auto-detect"),
-                    code: "auto"
-                },
-                {
-                    name: qsTr("English"),
-                    code: "en"
-                },
-                {
-                    name: qsTr("Russian"),
-                    code: "ru"
-                },
-                {
-                    name: qsTr("Ukrainian"),
-                    code: "uk"
-                }
-            ]
-            readonly property var cohereLanguages: [
-                {
-                    name: qsTr("Auto-detect"),
-                    code: "auto"
-                },
-                {
-                    name: qsTr("English"),
-                    code: "en"
-                },
-                {
-                    name: qsTr("Arabic"),
-                    code: "ar"
-                },
-                {
-                    name: qsTr("Chinese"),
-                    code: "zh"
-                },
-                {
-                    name: qsTr("Dutch"),
-                    code: "nl"
-                },
-                {
-                    name: qsTr("French"),
-                    code: "fr"
-                },
-                {
-                    name: qsTr("German"),
-                    code: "de"
-                },
-                {
-                    name: qsTr("Greek"),
-                    code: "el"
-                },
-                {
-                    name: qsTr("Italian"),
-                    code: "it"
-                },
-                {
-                    name: qsTr("Japanese"),
-                    code: "ja"
-                },
-                {
-                    name: qsTr("Korean"),
-                    code: "ko"
-                },
-                {
-                    name: qsTr("Polish"),
-                    code: "pl"
-                },
-                {
-                    name: qsTr("Portuguese"),
-                    code: "pt"
-                },
-                {
-                    name: qsTr("Spanish"),
-                    code: "es"
-                },
-                {
-                    name: qsTr("Vietnamese"),
-                    code: "vi"
-                }
-            ]
             readonly property var cohereTranscriptStyles: [
                 {
                     name: qsTr("Verbatim"),
@@ -322,7 +224,9 @@ Item {
                         required property bool canDelete
 
                         readonly property bool tinyAsr: modelId.startsWith("tinyasr-")
-                        readonly property bool cohere: modelId.startsWith("cohere-")
+                        required property string languageSetting
+                        required property var languageOptions
+                        required property bool supportsTranscriptStyle
 
                         readonly property bool inFamily: {
                             if (libraryCard.selectedFamily === "all") {
@@ -418,7 +322,7 @@ Item {
 
                             Loader {
                                 Layout.fillWidth: true
-                                active: modelCard.isSelected && modelCard.tinyAsr && modelCard.modelId !== "tinyasr-bn"
+                                active: modelCard.isSelected && modelCard.languageOptions.length > 0
                                 visible: active
 
                                 sourceComponent: PreferenceRow {
@@ -431,58 +335,35 @@ Item {
                                         enabled: !DaemonClient.isBusy
                                         textRole: "name"
                                         valueRole: "code"
-                                        model: modelCard.modelId === "tinyasr-hi-mr-ur"
-                                               ? libraryCard.tinyAsrIndicLanguages :
-                                                 libraryCard.tinyAsrEuropeanLanguages
-                                        currentIndex: Math.max(0, indexOfValue(AppSettings.tinyAsrLanguage))
-                                        onActivated: index => {
-                                            AppSettings.tinyAsrLanguage = languagePicker.valueAt(index);
-                                        }
+                                        model: modelCard.languageOptions
+                                        currentIndex: Math.max(0, indexOfValue(
+                                                                   AppSettings.offlineLanguages[modelCard.languageSetting]))
+                                        onActivated: index => AppSettings.setOfflineLanguage(modelCard.languageSetting,
+                                                                                             languagePicker.valueAt(
+                                                                                                 index))
                                     }
                                 }
                             }
 
                             Loader {
                                 Layout.fillWidth: true
-                                active: modelCard.isSelected && modelCard.cohere
+                                active: modelCard.isSelected && modelCard.supportsTranscriptStyle
                                 visible: active
 
-                                sourceComponent: ColumnLayout {
-                                    spacing: Theme.spacingXs
+                                sourceComponent: PreferenceRow {
+                                    title: qsTr("Transcript Style")
+                                    layoutVertical: true
 
-                                    PreferenceRow {
-                                        title: qsTr("Spoken Language")
-                                        layoutVertical: true
-
-                                        StyledComboBox {
-                                            id: cohereLanguagePicker
-                                            Layout.fillWidth: true
-                                            enabled: !DaemonClient.isBusy
-                                            textRole: "name"
-                                            valueRole: "code"
-                                            model: libraryCard.cohereLanguages
-                                            currentIndex: Math.max(0, indexOfValue(AppSettings.cohereLanguage))
-                                            onActivated: index => {
-                                                AppSettings.cohereLanguage = cohereLanguagePicker.valueAt(index);
-                                            }
-                                        }
-                                    }
-
-                                    PreferenceRow {
-                                        title: qsTr("Transcript Style")
-                                        layoutVertical: true
-
-                                        StyledComboBox {
-                                            id: cohereStylePicker
-                                            Layout.fillWidth: true
-                                            enabled: !DaemonClient.isBusy
-                                            textRole: "name"
-                                            valueRole: "code"
-                                            model: libraryCard.cohereTranscriptStyles
-                                            currentIndex: Math.max(0, indexOfValue(AppSettings.cohereTranscriptStyle))
-                                            onActivated: index => {
-                                                AppSettings.cohereTranscriptStyle = cohereStylePicker.valueAt(index);
-                                            }
+                                    StyledComboBox {
+                                        id: cohereStylePicker
+                                        Layout.fillWidth: true
+                                        enabled: !DaemonClient.isBusy
+                                        textRole: "name"
+                                        valueRole: "code"
+                                        model: libraryCard.cohereTranscriptStyles
+                                        currentIndex: Math.max(0, indexOfValue(AppSettings.cohereTranscriptStyle))
+                                        onActivated: index => {
+                                            AppSettings.cohereTranscriptStyle = cohereStylePicker.valueAt(index);
                                         }
                                     }
                                 }

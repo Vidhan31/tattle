@@ -4,7 +4,6 @@
 
 #include <QAudioDevice>
 #include <QAudioSource>
-#include <QDataStream>
 #include <QMediaDevices>
 #include <QTimer>
 
@@ -29,11 +28,12 @@ AudioRecorder::AudioRecorder(QObject* parent)
 
     connect(m_maxDurationTimer, &QTimer::timeout, this, [this]() {
         if (m_recording) {
-            qCDebug(lcAudio) << "AudioRecorder: Maximum recording duration of 5 minutes reached. Auto-stopping...";
+            qCDebug(lcAudio) << "AudioRecorder: Recording limit reached (ms)" << m_maxRecordingDuration.count();
             emit maxDurationReached();
             stopRecording();
         }
     });
+    m_maxDurationTimer->setTimerType(Qt::PreciseTimer);
     m_maxDurationTimer->setSingleShot(true);
 
     auto* devices = new QMediaDevices(this);
@@ -67,7 +67,7 @@ qreal AudioRecorder::audioLevel() const {
 }
 
 void AudioRecorder::setMaxRecordingDuration(std::chrono::milliseconds duration) {
-    m_maxRecordingDuration = duration;
+    m_maxRecordingDuration = duration.count() > 0 ? std::min(duration, kMaxRecordingDuration) : kMaxRecordingDuration;
 }
 
 std::chrono::milliseconds AudioRecorder::maxRecordingDuration() const {
@@ -330,35 +330,13 @@ void AudioRecorder::onReadyRead() {
 
 QByteArray AudioRecorder::buildWavFile(const QByteArray& pcmData) const {
     const auto dataSize = static_cast<quint32>(pcmData.size());
-    const quint32 fileSize = 36 + dataSize;
     const quint16 audioFormat = (m_format.sampleFormat() == QAudioFormat::Float) ? 3 : 1;
     const auto numChannels = static_cast<quint16>(m_format.channelCount());
     const auto sampleRate = static_cast<quint32>(m_format.sampleRate());
     const auto bitsPerSample = static_cast<quint16>(m_format.bytesPerSample() * 8);
-    const quint16 blockAlign = numChannels * (bitsPerSample / 8);
-    const quint32 byteRate = sampleRate * blockAlign;
-
     QByteArray wavFile;
-    wavFile.reserve(44 + pcmData.size());
-    QDataStream stream(&wavFile, QIODevice::WriteOnly);
-    stream.setByteOrder(QDataStream::LittleEndian);
-
-    stream.writeRawData("RIFF", 4);
-    stream << fileSize;
-    stream.writeRawData("WAVE", 4);
-
-    stream.writeRawData("fmt ", 4);
-    stream << quint32(16);
-    stream << audioFormat;
-    stream << numChannels;
-    stream << sampleRate;
-    stream << byteRate;
-    stream << blockAlign;
-    stream << bitsPerSample;
-
-    stream.writeRawData("data", 4);
-    stream << dataSize;
-
+    wavFile.reserve(RecordingFormat::headerSize + pcmData.size());
+    RecordingFormat::writeHeader(wavFile, dataSize, sampleRate, numChannels, bitsPerSample, audioFormat);
     wavFile.append(pcmData);
     return wavFile;
 }

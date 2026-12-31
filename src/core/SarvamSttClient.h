@@ -45,8 +45,6 @@ public:
     void setSettingsManager(SettingsManager* settings) override;
     void loadSettings() override;
 
-    void transcribe(const QByteArray& wavData) override;
-
 signals:
     void selectedModelChanged();
     void languageChanged();
@@ -61,8 +59,6 @@ protected:
     ErrorCategory classifyError(const CloudApiResponse& res, QString& outMessage) override;
 
 private:
-    [[nodiscard]] static double extractWavDurationSeconds(const QByteArray& wavData);
-
     QString m_selectedModel;
     QString m_language {QStringLiteral("auto")};
     QString m_mode {QStringLiteral("transcribe")};
@@ -75,5 +71,4 @@ private:
     static constexpr QStringView kDefaultMode = u"transcribe";
     static constexpr QStringView kDefaultStylePreset = u"clean";
     static constexpr QStringView kApiEndpoint = u"https://api.sarvam.ai/v2/dictate";
-    static constexpr double kMaxClipDurationSeconds = 30.0;
 };

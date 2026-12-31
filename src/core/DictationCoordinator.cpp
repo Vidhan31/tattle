@@ -703,6 +703,7 @@ void DictationCoordinator::startRecording() {
         m_injector->cancel();
     }
 
+    m_lastWavData.clear();
     if (!m_recorder || !m_recorder->hasAudioInputDevice()) {
         qWarning() << "DictationCoordinator: No microphone input device available";
         const QString errMsg = tr("No microphone found. Please connect a microphone.");
@@ -720,10 +721,16 @@ void DictationCoordinator::startRecording() {
         m_cleanupModelManager && m_cleanupModelManager->isInstalled() && !m_cleanupWorker->isReady()) {
         m_cleanupWorker->warmUp(m_cleanupModelManager->activeBundlePath());
     }
-    if (m_recorder) {
-        const auto maxDur = m_sttEngine ? m_sttEngine->maxAudioDuration() : std::nullopt;
-        m_recorder->setMaxRecordingDuration(maxDur.value_or(std::chrono::minutes(5)));
-        m_recorder->startRecording();
+    const auto maxDur = m_sttEngine ? m_sttEngine->maxAudioDuration() : std::nullopt;
+    m_recorder->setMaxRecordingDuration(maxDur.value_or(AudioRecorder::kMaxRecordingDuration));
+    m_recorder->startRecording();
+    if (!m_recorder->recording() && m_state == DictationState::Recording) {
+        const QString error =
+            m_recorder->statusMessage().isEmpty() ? tr("Failed to start recording") : m_recorder->statusMessage();
+        setLastError(error);
+        setStatusMessage(error);
+        setState(DictationState::Error);
+        emit errorOccurred(error);
     }
 }
 
@@ -810,7 +817,10 @@ void DictationCoordinator::clearLastTranscription() {
 }
 
 void DictationCoordinator::clearHistory() {
-    historyRepository()->clearHistory();
+    if (!historyRepository()->clearHistory()) {
+        setStatusMessage(tr("Could not clear transcription history. Please try again."));
+        return;
+    }
     m_lastTranscription.clear();
     emit lastTranscriptionChanged();
 }
@@ -818,6 +828,7 @@ void DictationCoordinator::clearHistory() {
 void DictationCoordinator::clearError() {
     setLastError({});
     if (m_state == DictationState::Error) {
+        m_lastWavData.clear();
         setState(DictationState::Idle);
         setStatusMessage(tr("Ready"));
     }
@@ -864,6 +875,7 @@ void DictationCoordinator::onSttTranscriptionReady(const QString& text) {
 
     qCDebug(lcSpeech) << "DictationCoordinator: Raw STT transcription received (" << text.size() << "chars)";
 
+    m_lastWavData.clear();
     TranscriptionResult meta = m_sttEngine ? m_sttEngine->lastTranscriptionResult() : TranscriptionResult {};
     if (meta.text != text) {
         meta.text = text;
@@ -901,8 +913,7 @@ void DictationCoordinator::onPostProcessFinished(const QString& text, bool usedF
         emit llmFallbackWarningTriggered(warning);
     }
     if (!text.isEmpty()) {
-        completeTranscription(text);
-        if (usedFallback) {
+        if (completeTranscription(text) && usedFallback) {
             setStatusMessage(tr("Ready (Used original text)"));
         }
     } else {
@@ -912,7 +923,7 @@ void DictationCoordinator::onPostProcessFinished(const QString& text, bool usedF
     }
 }
 
-void DictationCoordinator::completeTranscription(const QString& text) {
+bool DictationCoordinator::completeTranscription(const QString& text) {
     m_lastTranscription = text;
     emit lastTranscriptionChanged();
     setState(DictationState::Idle);
@@ -920,11 +931,14 @@ void DictationCoordinator::completeTranscription(const QString& text) {
     updateCoordinatorHealth();
     finishTranscriptionAndInject(text);
 
-    if (!text.trimmed().isEmpty()) {
-        historyRepository()->appendRecord(text);
+    bool saved = true;
+    if (!text.trimmed().isEmpty() && !historyRepository()->appendRecord(text)) {
+        saved = false;
+        setStatusMessage(tr("Transcribed, but could not save to history."));
     }
 
     emit transcriptionFinished(text);
+    return saved;
 }
 
 void DictationCoordinator::finishTranscriptionAndInject(const QString& text) {
@@ -944,7 +958,7 @@ void DictationCoordinator::onSttError(const QString& error) {
         return;
     }
 
-    qWarning() << "DictationCoordinator: STT Error:" << error;
+    qCWarning(lcSpeech) << "DictationCoordinator: Transcription failed";
     setLastError(error);
     setStatusMessage(error);
     setState(DictationState::Error);

@@ -1,9 +1,12 @@
 #include "ApiKeyStore.h"
 
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTest>
+#include <QUuid>
+#include <qt6keychain/keychain.h>
 
 using namespace Qt::StringLiterals;
 
@@ -82,6 +85,42 @@ private slots:
         QSettings settings;
         QCOMPARE(settings.value(u"Cloud/Providers/Groq/ApiKey"_s).toString(), u"gsk_legacy_migrated_key"_s);
         QVERIFY(settings.value(u"Groq/ApiKey"_s).isNull());
+    }
+
+    void testPendingReadCannotUndoNewKey() {
+        const QString service = u"TattleIsolatedTestSvc"_s;
+        const QString key = u"pending_read_"_s + QUuid::createUuid().toString(QUuid::WithoutBraces);
+        const QString settingsKey = u"Test/ApiKey"_s;
+
+        // Seed "old" in the keychain when available so the pending read resolves to "old", not a stale "new".
+        {
+            QKeychain::WritePasswordJob writeJob(service);
+            writeJob.setKey(key);
+            writeJob.setTextData(u"old"_s);
+            writeJob.setAutoDelete(false);
+            QEventLoop loop;
+            QObject::connect(&writeJob, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
+            writeJob.start();
+            loop.exec();
+        }
+        QSettings().setValue(settingsKey, u"old"_s);
+
+        ApiKeyStore store;
+        store.setStorageKeys(service, key, settingsKey);
+        store.loadApiKey();
+        store.setApiKey(u"new"_s);
+        QSignalSpy changes(&store, &ApiKeyStore::apiKeyChanged);
+        QTRY_VERIFY(!store.isLoading());
+        QCOMPARE(changes.count(), 0);
+        QCOMPARE(store.apiKey(), u"new"_s);
+
+        QKeychain::DeletePasswordJob deleteJob(service);
+        deleteJob.setKey(key);
+        deleteJob.setAutoDelete(false);
+        QEventLoop loop;
+        QObject::connect(&deleteJob, &QKeychain::Job::finished, &loop, &QEventLoop::quit);
+        deleteJob.start();
+        loop.exec();
     }
 
     void testCustomStorageKeys() {

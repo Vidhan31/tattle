@@ -73,15 +73,15 @@ private slots:
             QVERIFY(!item.id.isEmpty());
             QVERIFY(!item.name.isEmpty());
             QVERIFY(!item.fileName.isEmpty());
+            QCOMPARE(item.sha256.size(), 32);
+            QVERIFY(!item.downloadUrl.contains(u"/resolve/main/"_s));
             if (item.id.startsWith(u"tinyasr-"_s)) {
                 QVERIFY(item.fileName.endsWith(u".tzf.gz"_s));
                 QVERIFY(item.downloadUrl.startsWith(u"https://raw.githubusercontent.com/dkaraush/tinyasr/"_s));
-                QCOMPARE(item.sha256.size(), 32);
             } else {
                 QVERIFY(item.fileName.endsWith(u".gguf"_s));
                 QVERIFY(item.downloadUrl.startsWith(u"https://huggingface.co/"_s));
                 if (item.id.startsWith(u"cohere-"_s)) {
-                    QCOMPARE(item.sha256.size(), 32);
                     QVERIFY(!item.englishOnly);
                 }
             }
@@ -160,7 +160,15 @@ private slots:
             << QByteArray("hello!") << hash << false << QByteArray("previous model");
         QTest::newRow("size smaller than expected")
             << QByteArray("hell") << hash << false << QByteArray("previous model");
-        QTest::newRow("GGUF header without digest") << QByteArray("GGUF0") << QByteArray() << true << QByteArray("GGUF0");
+    }
+
+    void testMissingDigestCannotStartDownload() {
+        QTemporaryDir dir;
+        ModelDownloader downloader;
+        QVERIFY(!downloader.startDownload(u"model"_s, u"Model"_s, u"https://example.invalid/model"_s,
+                                          dir.filePath(u"model.gguf"_s), 5, {}));
+        QVERIFY(!downloader.isDownloadingAny());
+        QVERIFY(downloader.lastError().contains(u"SHA-256"_s));
     }
 
     void testDownloadVerifiesContentBeforeReplacingModel() {
@@ -305,11 +313,14 @@ private slots:
             file.close();
         }
         QVERIFY(QFile::exists(partFile));
+        const QString unrelated = tempDir.filePath(u"other-download.part"_s);
+        QVERIFY(QFile::copy(partFile, unrelated));
 
         TranscribeModelManager manager;
         manager.setModelsDirectory(tempDir.path());
 
         QVERIFY(!QFile::exists(partFile));
+        QVERIFY(QFile::exists(unrelated));
     }
 
     void testQAbstractListModelInterface() {

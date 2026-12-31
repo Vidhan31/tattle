@@ -2,25 +2,22 @@
 
 #include "LoggingCategories.h"
 
+#include "common/SarvamLanguages.h"
 #include "common/SettingsKeys.h"
 #include "ApiKeyStore.h"
 #include "CloudResponseParser.h"
-#include "NetworkTlsHelper.h"
 #include "SettingsManager.h"
 
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QHttpMultiPart>
 #include <QHttpPart>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QPointer>
-#include <QRegularExpression>
 #include <QSettings>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 using namespace std::chrono_literals;
@@ -76,23 +73,6 @@ bool SarvamSttClient::handlesSmartFormatting() const {
 
 std::optional<std::chrono::milliseconds> SarvamSttClient::maxAudioDuration() const {
     return std::chrono::seconds(30);
-}
-
-double SarvamSttClient::extractWavDurationSeconds(const QByteArray& wavData) {
-    if (wavData.size() < 44) {
-        return 0.0;
-    }
-    if (!wavData.startsWith("RIFF") || wavData.mid(8, 4) != "WAVE") {
-        return 0.0;
-    }
-    const auto* dataPtr = reinterpret_cast<const quint8*>(wavData.constData());
-    const quint32 byteRate = static_cast<quint32>(dataPtr[28]) | (static_cast<quint32>(dataPtr[29]) << 8) |
-                             (static_cast<quint32>(dataPtr[30]) << 16) | (static_cast<quint32>(dataPtr[31]) << 24);
-    if (byteRate == 0) {
-        return 0.0;
-    }
-    const quint32 pcmSize = (wavData.size() > 44) ? static_cast<quint32>(wavData.size() - 44) : 0;
-    return static_cast<double>(pcmSize) / static_cast<double>(byteRate);
 }
 
 void SarvamSttClient::setSettingsManager(SettingsManager* settings) {
@@ -154,7 +134,7 @@ void SarvamSttClient::loadSettings() {
     } else {
         const QSettings settings;
         model = settings.value(SettingsKeys::kSarvamModel.toString(), QString()).toString().trimmed();
-        lang = settings.value(SettingsKeys::kSarvamLanguage.toString(), kDefaultLanguage.toString()).toString();
+        lang = SarvamLanguages::normalize(settings.value(SettingsKeys::kSarvamLanguage.toString()).toString());
         modeVal = settings.value(SettingsKeys::kSarvamMode.toString(), kDefaultMode.toString()).toString();
         if (modeVal != u"transcribe"_s && modeVal != u"codemix"_s && modeVal != u"translit"_s &&
             modeVal != u"verbatim"_s) {
@@ -223,7 +203,7 @@ QString SarvamSttClient::language() const {
 }
 
 void SarvamSttClient::setLanguage(const QString& lang) {
-    const QString trimmed = lang.trimmed().isEmpty() ? kDefaultLanguage.toString() : lang.trimmed();
+    const QString trimmed = SarvamLanguages::normalize(lang);
     if (m_language != trimmed) {
         m_language = trimmed;
         if (m_settingsManager) {
@@ -319,37 +299,24 @@ void SarvamSttClient::setCustomVocabulary(const QString& vocab) {
     }
 }
 
-void SarvamSttClient::transcribe(const QByteArray& wavData) {
-    m_lastTranscriptWasRawFallback = false;
-    const double dur = extractWavDurationSeconds(wavData);
-    if (dur > kMaxClipDurationSeconds) {
-        qWarning() << m_providerLogName << "Audio duration" << dur << "s exceeds 30-second limit";
-        setLastError(tr("Audio exceeds Sarvam's 30-second limit (%1s). Please keep dictation under 30 seconds.")
-                         .arg(QString::number(dur, 'f', 1)),
-                     ErrorCategory::GeneralError);
-        emit errorOccurred(m_lastError);
-        return;
-    }
-    BaseCloudSttClient::transcribe(wavData);
-}
-
 void SarvamSttClient::sendTranscribeRequest() {
-    if (!isApiKeySet() || m_lastWavData.isEmpty() || m_cancelled) {
-        setBusy(false);
-        return;
-    }
-
-    setBusy(true);
-    setLastError({});
+    m_lastTranscriptWasRawFallback = false;
+    m_dispatchedResult.alreadyFormatted = handlesSmartFormatting();
+    m_dispatchedResult.providerId = u"sarvam"_s;
+    m_dispatchedResult.modelId = m_selectedModel;
 
     const QString langToUse = m_language.trimmed();
+    m_dispatchedResult.language = TranscriptionResult::normalizeLanguageTag(langToUse);
+    if (!m_dispatchedResult.language.isEmpty()) {
+        m_dispatchedResult.languageSource = TranscriptionResult::LanguageSource::UserSelected;
+    }
     const QString modeToUse = m_mode.trimmed().isEmpty() ? kDefaultMode.toString() : m_mode.trimmed();
     const QString presetToUse =
         m_stylePreset.trimmed().isEmpty() ? kDefaultStylePreset.toString() : m_stylePreset.trimmed();
 
     qCDebug(lcNetwork) << "Preparing Sarvam Dictate request -> Lang:" << langToUse << "Mode:" << modeToUse
                        << "Style preset:" << presetToUse << "Audio size:" << m_lastWavData.size() << "bytes"
-                       << "(Retry attempt:" << m_retryCount << ")";
+                       << "(Retry attempt:" << m_requestRunner.retryCount() << ")";
 
     auto* multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
 
@@ -383,24 +350,17 @@ void SarvamSttClient::sendTranscribeRequest() {
     stylePart.setBody(QJsonDocument(styleObj).toJson(QJsonDocument::Compact));
     multiPart->append(stylePart);
 
-    if (!m_customVocabulary.trimmed().isEmpty()) {
+    m_dispatchedResult.protectedTerms = vocabularyTerms(m_customVocabulary);
+    if (!m_dispatchedResult.protectedTerms.isEmpty()) {
         QJsonArray vocabArr;
-        const auto tokens = m_customVocabulary.split(QRegularExpression(u"[,;\n\r]+"_s), Qt::SkipEmptyParts);
-        for (const auto& token : tokens) {
-            const QString trimmed = token.trimmed();
-            if (!trimmed.isEmpty()) {
-                QJsonObject item;
-                item.insert(u"word"_s, trimmed);
-                vocabArr.append(item);
-            }
+        for (const QString& term : std::as_const(m_dispatchedResult.protectedTerms)) {
+            vocabArr.append(QJsonObject {{u"word"_s, term}});
         }
-        if (!vocabArr.isEmpty()) {
-            QHttpPart vocabPart;
-            vocabPart.setHeader(QNetworkRequest::ContentDispositionHeader, u"form-data; name=\"vocabulary\""_s);
-            vocabPart.setHeader(QNetworkRequest::KnownHeaders::ContentTypeHeader, u"application/json"_s);
-            vocabPart.setBody(QJsonDocument(vocabArr).toJson(QJsonDocument::Compact));
-            multiPart->append(vocabPart);
-        }
+        QHttpPart vocabPart;
+        vocabPart.setHeader(QNetworkRequest::ContentDispositionHeader, u"form-data; name=\"vocabulary\""_s);
+        vocabPart.setHeader(QNetworkRequest::KnownHeaders::ContentTypeHeader, u"application/json"_s);
+        vocabPart.setBody(QJsonDocument(vocabArr).toJson(QJsonDocument::Compact));
+        multiPart->append(vocabPart);
     }
 
     if (!m_selectedModel.trimmed().isEmpty()) {
@@ -414,56 +374,22 @@ void SarvamSttClient::sendTranscribeRequest() {
     request.setRawHeader("api-subscription-key", apiKey().trimmed().toUtf8());
     request.setRawHeader("User-Agent", sarvamUserAgent().toUtf8());
 
-    auto timer = std::make_shared<QElapsedTimer>();
-    timer->start();
-
-    if (!m_nam) {
-        m_nam = new QNetworkAccessManager(this);
-    }
-    NetworkTlsHelper::applySecureTls(request);
-
-    m_currentReply = m_nam->post(request, multiPart);
-    multiPart->setParent(m_currentReply);
-
-    const QPointer<SarvamSttClient> self = this;
-    connect(m_currentReply, &QNetworkReply::finished, this, [self, timer]() {
-        if (!self) {
-            return;
-        }
-        auto* reply = self->m_currentReply.data();
-        if (!reply) {
-            return;
-        }
-        reply->deleteLater();
-        const qint64 latency = timer->elapsed();
-        const CloudApiResponse res = CloudResponseParser::parseReply(reply, latency);
-        self->handleApiResponse(res);
-    });
+    postRequest(request, multiPart);
 }
 
 bool SarvamSttClient::parseTranscript(const CloudApiResponse& res, QString& outText) {
-    if (!res.isSuccess || res.json.isEmpty()) {
-        return false;
-    }
-
-    if (res.json.contains(u"text"_s)) {
-        outText = res.json.value(u"text"_s).toString();
-        if (outText.isEmpty() && res.json.contains(u"transcript"_s)) {
-            outText = res.json.value(u"transcript"_s).toString();
-            m_lastTranscriptWasRawFallback = !outText.isEmpty();
-        } else {
-            m_lastTranscriptWasRawFallback = false;
-        }
-        return true;
-    }
-
-    if (res.json.contains(u"transcript"_s)) {
+    outText = res.json.value(u"text"_s).toString();
+    if (outText.trimmed().isEmpty()) {
         outText = res.json.value(u"transcript"_s).toString();
-        m_lastTranscriptWasRawFallback = !outText.isEmpty();
-        return true;
+        m_lastTranscriptWasRawFallback = true;
     }
-
-    return false;
+    if (!res.json.value(u"degraded"_s).toString().isEmpty()) {
+        m_lastTranscriptWasRawFallback = true;
+    }
+    if (m_lastTranscriptWasRawFallback) {
+        m_dispatchedResult.alreadyFormatted = false;
+    }
+    return !outText.isEmpty();
 }
 
 AbstractCloudSttClient::ErrorCategory SarvamSttClient::classifyError(const CloudApiResponse& res, QString& outMessage) {

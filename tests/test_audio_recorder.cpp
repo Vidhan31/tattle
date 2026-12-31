@@ -1,4 +1,5 @@
 #include "AudioRecorder.h"
+#include "MetaMusaSttClient.h"
 #include "SarvamSttClient.h"
 #include "mock_network_access_manager.h"
 
@@ -56,6 +57,29 @@ private slots:
         const QByteArray wav = finishedSpy.first().at(0).toByteArray();
         QCOMPARE(wav.size(), 44 + 3200);
         QCOMPARE((wav.size() - 44) % format.bytesPerFrame(), 0);
+    }
+
+    void testFallbackDeviceAudioIsCompatibleWithCloudRecognition() {
+        TestableAudioRecorder recorder;
+        QByteArray pcm(48000 * 2 * 2, '\x10');
+        QBuffer buffer(&pcm);
+        QVERIFY(buffer.open(QIODevice::ReadOnly));
+        QSignalSpy finished(&recorder, &AudioRecorder::recordingFinished);
+        recorder.beginCapture(&buffer, makePcmFormat(48000, 2));
+        recorder.stopRecording();
+        QCOMPARE(finished.count(), 1);
+
+        MetaMusaSttClient client;
+        MockNetworkAccessManager network;
+        client.setNetworkAccessManager(&network);
+        client.setApiKey(u"test"_s);
+        client.transcribe(finished.first().first().toByteArray());
+        const auto start = network.lastOutgoingData.indexOf("RIFF");
+        QVERIFY(start >= 0);
+        const auto wav = network.lastOutgoingData.mid(start);
+        QCOMPARE(wav.mid(20, 8), QByteArray::fromHex("01000100803e0000"));
+        QCOMPARE(wav.mid(34, 2), QByteArray::fromHex("1000"));
+        QCOMPARE(wav.mid(40, 4), QByteArray::fromHex("007d0000"));
     }
 
     void testDelayedStopAcceptedBySarvam30SecondLimit() {

@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <atomic>
 #include <cstdint>
@@ -10,6 +11,12 @@
 #include <memory>
 class TinyAsrModel;
 #endif
+
+struct OfflineCapabilities {
+    qint64 maxAudioMs = 0;
+    QStringList languages {};
+    bool supportsTranscriptStyle = false;
+};
 
 struct transcribe_model;
 struct transcribe_session;
@@ -34,7 +41,7 @@ public:
 
 signals:
     void modelLoaded(uint64_t loadRequestId, const QString& modelPath, bool success, const QString& error,
-                     const QString& activeDevice);
+                     const QString& activeDevice, const OfflineCapabilities& capabilities = {});
     void modelUnloaded(uint64_t unloadRequestId = 0);
     void transcriptionFinished(uint64_t requestId, const QString& text);
     void transcriptionFinishedWithLanguage(uint64_t requestId, const QString& text, const QString& detectedLanguage);
@@ -53,6 +60,5 @@ private:
     std::atomic<uint64_t> m_cancelledLoadRequestId {0};
     std::atomic<uint64_t> m_runningRequestId {0};
     QString m_activeDevice;
-    int64_t m_maxAudioMs = 0;
-    bool m_supportsTranscriptStyle = false;
+    OfflineCapabilities m_capabilities;
 };

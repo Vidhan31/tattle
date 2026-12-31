@@ -195,6 +195,24 @@ private slots:
         QCOMPARE(secondManager.cloudRouterConfig().activeProvider, u"gemini"_s);
     }
 
+    void testSettingsServiceKeepsPrivateStorageSeparate() {
+        SettingsManager manager;
+        SettingsService service(&manager);
+        QSettings settings;
+        const auto key = SettingsKeys::kGroqSettingsKey.toString();
+        settings.setValue(key, u"private"_s);
+        QSignalSpy changed(&service, &SettingsService::settingChanged);
+        QVERIFY(!service.getSetting(key).variant().isValid());
+        QVERIFY(!service.allSettings().contains(key));
+        service.setStringSetting(key, u"replacement"_s);
+        QCOMPARE(settings.value(key).toString(), u"private"_s);
+        QCOMPARE(changed.count(), 0);
+
+        service.setStringSetting(SettingsKeys::kCohereLanguage.toString(), u"fr"_s);
+        QCOMPARE(service.getSetting(SettingsKeys::kCohereLanguage.toString()).variant().toString(), u"fr"_s);
+        QCOMPARE(changed.count(), 1);
+    }
+
     void testSettingsServiceIntegration() {
         SettingsManager manager;
         SettingsService service(&manager);

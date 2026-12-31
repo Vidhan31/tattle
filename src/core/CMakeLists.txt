@@ -11,6 +11,7 @@ add_library(tattle_core STATIC
     AbstractLlmClient.cpp
     AudioFeedbackPlayer.h
     AudioFeedbackPlayer.cpp
+    RecordingFormat.h
     AudioRecorder.h
     AudioRecorder.cpp
     GlobalShortcutManager.h

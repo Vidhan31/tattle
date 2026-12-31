@@ -158,6 +158,7 @@ void CloudSttRouter::updateActiveClient() {
         return;
     }
 
+    const bool interrupted = m_activeClient && m_activeClient->isBusy();
     if (m_activeClient) {
         disconnect(m_activeClient, &AbstractSttClient::transcriptionReady, this, &CloudSttRouter::transcriptionReady);
         disconnect(m_activeClient, &AbstractSttClient::errorOccurred, this, &CloudSttRouter::errorOccurred);
@@ -175,6 +176,9 @@ void CloudSttRouter::updateActiveClient() {
                    &CloudSttRouter::errorCategoryChanged);
     }
 
+    if (interrupted) {
+        m_activeClient->cancel();
+    }
     m_activeClient = newActive;
 
     if (m_activeClient) {
@@ -205,6 +209,9 @@ void CloudSttRouter::updateActiveClient() {
     emit retrySecondsRemainingChanged();
     emit lastErrorChanged();
     emit errorCategoryChanged();
+    if (interrupted) {
+        emit errorOccurred(tr("Speech provider changed during transcription. Retry to use the new provider."));
+    }
 }
 
 void CloudSttRouter::transcribe(const QByteArray& wavData) {

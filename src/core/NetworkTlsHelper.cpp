@@ -24,13 +24,4 @@ void applySecureTls(QNetworkRequest& request) {
     request.setAttribute(QNetworkRequest::Http2AllowedAttribute, true);
 }
 
-QByteArray redactedBodyPreview(const QByteArray& body, qsizetype maxBytes) {
-    if (body.size() <= maxBytes) {
-        return body;
-    }
-    QByteArray preview = body.first(maxBytes);
-    preview += "...[truncated, " + QByteArray::number(body.size()) + " bytes total]";
-    return preview;
-}
-
 } // namespace NetworkTlsHelper

@@ -23,6 +23,7 @@ namespace CloudResponseParser {
  * The caller remains responsible for the lifetime and deletion (e.g. via deleteLater()) of reply.
  */
 CloudApiResponse parseReply(QNetworkReply* reply, qint64 latencyMs);
+QString safeErrorMessage(const CloudApiResponse& response, const QString& provider);
 int parseRetryAfterSeconds(const QByteArray& raw);
 QString extractApiErrorMessage(const QByteArray& responseBody, const QString& defaultError = QString());
 

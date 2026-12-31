@@ -1,5 +1,7 @@
 #include "WavDecoder.h"
 
+#include <QDataStream>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -13,6 +15,52 @@
 #define MA_NO_NODE_GRAPH
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
+
+QByteArray WavDecoder::speechWav(const QByteArray& recording) {
+    // AudioRecorder emits a fixed 44-byte WAV header, including when the device
+    // only supports a different format. Leave other input containers alone.
+    if (recording.size() < RecordingFormat::headerSize || !recording.startsWith("RIFF") ||
+        recording.mid(8, 8) != "WAVEfmt " || recording.mid(36, 4) != "data") {
+        return recording;
+    }
+    constexpr quint32 rate = DefaultTargetSampleRate;
+    QDataStream header(recording);
+    header.setByteOrder(QDataStream::LittleEndian);
+    header.skipRawData(20);
+    quint16 encoding = 0, channels = 0, bits = 0;
+    quint32 sampleRate = 0;
+    header >> encoding >> channels >> sampleRate;
+    header.skipRawData(6);
+    header >> bits;
+    if (encoding == 1 && channels == 1 && sampleRate == rate && bits == 16) {
+        return recording;
+    }
+
+    ma_decoder decoder;
+    const auto config = ma_decoder_config_init(ma_format_s16, 1, rate);
+    if (ma_decoder_init_memory(recording.constData(), recording.size(), &config, &decoder) != MA_SUCCESS) {
+        return {};
+    }
+    ma_uint64 frames = 0;
+    if (ma_decoder_get_length_in_pcm_frames(&decoder, &frames) != MA_SUCCESS || frames == 0 ||
+        frames > static_cast<ma_uint64>(rate) * RecordingFormat::maxDuration.count() / 1000) {
+        ma_decoder_uninit(&decoder);
+        return {};
+    }
+    QByteArray output(RecordingFormat::headerSize + static_cast<qsizetype>(frames * 2), Qt::Uninitialized);
+    ma_uint64 read = 0;
+    const auto result =
+        ma_decoder_read_pcm_frames(&decoder, output.data() + RecordingFormat::headerSize, frames, &read);
+    ma_decoder_uninit(&decoder);
+    if (result != MA_SUCCESS || read == 0) {
+        return {};
+    }
+
+    const auto bytes = static_cast<quint32>(read * 2);
+    output.resize(RecordingFormat::headerSize + bytes);
+    RecordingFormat::writeHeader(output, bytes, rate, 1, 16, 1);
+    return output;
+}
 
 /**
  * @brief Decodes a WAV audio payload into 32-bit floating-point mono PCM samples.

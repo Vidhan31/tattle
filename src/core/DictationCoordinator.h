@@ -171,7 +171,7 @@ private:
     void setState(DictationState state);
     void setStatusMessage(const QString& msg);
     void setLastError(const QString& error);
-    void completeTranscription(const QString& text);
+    bool completeTranscription(const QString& text);
     void finishTranscriptionAndInject(const QString& text);
     [[nodiscard]] int effectiveCleanupMode() const;
 

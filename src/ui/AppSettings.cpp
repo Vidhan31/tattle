@@ -1,10 +1,12 @@
 #include "AppSettings.h"
 
 #include "common/PresetProvider.h"
+#include "common/SarvamLanguages.h"
 #include "common/SettingsKeys.h"
 #include "DaemonClient.h"
 #include "SettingsClient.h"
 
+#include <QLocale>
 #include <QSettings>
 #include <QVariant>
 #include <qt6keychain/keychain.h>
@@ -32,18 +34,11 @@ const auto kDefaultGeminiModel = u"gemini-3.5-transcribe"_s;
 const auto kDefaultGeminiMode = u"smart"_s;
 const auto kDefaultMetaMusaModel = u"muse-voice-transcribe-1.0"_s;
 const auto kDefaultSarvamLanguage = u"auto"_s;
-const auto kDefaultCohereLanguage = u"auto"_s;
 const auto kDefaultCohereTranscriptStyle = u"verbatim"_s;
 
-bool isSupportedCohereLanguage(const QString& code) {
-    static const QStringList kCodes = {u"auto"_s, u"ar"_s, u"de"_s, u"el"_s, u"en"_s, u"es"_s, u"fr"_s, u"it"_s,
-                                       u"ja"_s,   u"ko"_s, u"nl"_s, u"pl"_s, u"pt"_s, u"vi"_s, u"zh"_s};
-    return kCodes.contains(code);
-}
-
-QString normalizeCohereLanguage(const QString& raw) {
+QString normalizeOfflineLanguage(const QString& raw) {
     const QString trimmed = raw.trimmed().toLower();
-    return isSupportedCohereLanguage(trimmed) ? trimmed : kDefaultCohereLanguage;
+    return trimmed.isEmpty() ? u"auto"_s : trimmed;
 }
 
 QString normalizeCohereTranscriptStyle(const QString& raw) {
@@ -121,22 +116,16 @@ AppSettings::AppSettings(QObject* parent)
                     emit sarvamModelChanged();
                 }
             } else if (key == SettingsKeys::kSarvamLanguage) {
-                const QString val = value.toString();
+                const QString val = SarvamLanguages::normalize(value.toString());
                 if (m_sarvamLanguage != val) {
                     m_sarvamLanguage = val;
                     emit sarvamLanguageChanged();
                 }
-            } else if (key == SettingsKeys::kTinyAsrLanguage) {
-                const QString val = value.toString();
-                if (m_tinyAsrLanguage != val) {
-                    m_tinyAsrLanguage = val;
-                    emit tinyAsrLanguageChanged();
-                }
-            } else if (key == SettingsKeys::kCohereLanguage) {
-                const QString val = normalizeCohereLanguage(value.toString());
-                if (m_cohereLanguage != val) {
-                    m_cohereLanguage = val;
-                    emit cohereLanguageChanged();
+            } else if (SettingsKeys::isOfflineLanguageKey(key)) {
+                const auto val = normalizeOfflineLanguage(value.toString());
+                if (m_offlineLanguages.value(key) != val) {
+                    m_offlineLanguages.insert(key, val);
+                    emit offlineLanguagesChanged();
                 }
             } else if (key == SettingsKeys::kCohereTranscriptStyle) {
                 const QString val = normalizeCohereTranscriptStyle(value.toString());
@@ -296,10 +285,11 @@ void AppSettings::loadPersistedValues() {
     m_metaMusaKeywords = getVal(SettingsKeys::kMetaMusaKeywords, QString()).toString();
 
     m_sarvamModel = getVal(SettingsKeys::kSarvamModel, QString()).toString().trimmed();
-    m_sarvamLanguage = getVal(SettingsKeys::kSarvamLanguage, kDefaultSarvamLanguage).toString();
-    m_tinyAsrLanguage = getVal(SettingsKeys::kTinyAsrLanguage, u"auto"_s).toString();
-    m_cohereLanguage =
-        normalizeCohereLanguage(getVal(SettingsKeys::kCohereLanguage, kDefaultCohereLanguage).toString());
+    m_sarvamLanguage =
+        SarvamLanguages::normalize(getVal(SettingsKeys::kSarvamLanguage, kDefaultSarvamLanguage).toString());
+    for (const auto key : SettingsKeys::kOfflineLanguageKeys) {
+        m_offlineLanguages.insert(key.toString(), normalizeOfflineLanguage(getVal(key, u"auto"_s).toString()));
+    }
     m_cohereTranscriptStyle = normalizeCohereTranscriptStyle(
         getVal(SettingsKeys::kCohereTranscriptStyle, kDefaultCohereTranscriptStyle).toString());
     m_sarvamMode = getVal(SettingsKeys::kSarvamMode, kDefaultSarvamMode).toString();
@@ -518,12 +508,23 @@ void AppSettings::setSarvamModel(const QString& model) {
     emit sarvamModelChanged();
 }
 
+QVariantList AppSettings::sarvamLanguages() const {
+    QVariantList options;
+    options.append(QVariantMap {{u"name"_s, tr("Auto-detect")}, {u"code"_s, u"auto"_s}});
+    for (const auto& code : SarvamLanguages::codes()) {
+        const auto language = QLocale::codeToLanguage(code.section(u'-', 0, 0));
+        const auto label = tr("%1 (%2)").arg(QLocale::languageToString(language), code);
+        options.append(QVariantMap {{u"name"_s, label}, {u"code"_s, code}});
+    }
+    return options;
+}
+
 QString AppSettings::sarvamLanguage() const {
     return m_sarvamLanguage;
 }
 
 void AppSettings::setSarvamLanguage(const QString& language) {
-    const QString trimmed = language.trimmed().isEmpty() ? kDefaultSarvamLanguage : language.trimmed();
+    const QString trimmed = SarvamLanguages::normalize(language);
     if (m_sarvamLanguage == trimmed) {
         return;
     }
@@ -532,31 +533,18 @@ void AppSettings::setSarvamLanguage(const QString& language) {
     emit sarvamLanguageChanged();
 }
 
-QString AppSettings::tinyAsrLanguage() const {
-    return m_tinyAsrLanguage;
+QVariantMap AppSettings::offlineLanguages() const {
+    return m_offlineLanguages;
 }
 
-void AppSettings::setTinyAsrLanguage(const QString& language) {
-    if (m_tinyAsrLanguage == language) {
+void AppSettings::setOfflineLanguage(const QString& key, const QString& language) {
+    const auto normalized = normalizeOfflineLanguage(language);
+    if (!SettingsKeys::isOfflineLanguageKey(key) || m_offlineLanguages.value(key) == normalized) {
         return;
     }
-    m_tinyAsrLanguage = language;
-    persistValue(SettingsKeys::kTinyAsrLanguage.toString(), language);
-    emit tinyAsrLanguageChanged();
-}
-
-QString AppSettings::cohereLanguage() const {
-    return m_cohereLanguage;
-}
-
-void AppSettings::setCohereLanguage(const QString& language) {
-    const QString normalized = normalizeCohereLanguage(language);
-    if (m_cohereLanguage == normalized) {
-        return;
-    }
-    m_cohereLanguage = normalized;
-    persistValue(SettingsKeys::kCohereLanguage.toString(), normalized);
-    emit cohereLanguageChanged();
+    m_offlineLanguages.insert(key, normalized);
+    persistValue(key, normalized);
+    emit offlineLanguagesChanged();
 }
 
 QString AppSettings::cohereTranscriptStyle() const {

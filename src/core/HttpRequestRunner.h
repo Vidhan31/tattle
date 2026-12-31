@@ -4,6 +4,7 @@
 
 #include <QNetworkReply>
 #include <QPointer>
+#include <QTimer>
 
 struct RequestPolicy {
     int maxRetries = 1;
@@ -15,15 +16,11 @@ struct RequestPolicy {
     [[nodiscard]] bool isTransientError(const CloudApiResponse& res) const;
 };
 
-class HttpRequestRunner {
+class HttpRequestRunner : public QObject {
+    Q_OBJECT
 public:
     explicit HttpRequestRunner(RequestPolicy policy = {});
-    ~HttpRequestRunner();
-
-    HttpRequestRunner(const HttpRequestRunner&) = delete;
-    HttpRequestRunner& operator=(const HttpRequestRunner&) = delete;
-    HttpRequestRunner(HttpRequestRunner&&) noexcept = default;
-    HttpRequestRunner& operator=(HttpRequestRunner&&) noexcept = default;
+    ~HttpRequestRunner() override;
 
     [[nodiscard]] bool isBusy() const noexcept;
     [[nodiscard]] bool isCancelled() const noexcept;
@@ -32,8 +29,7 @@ public:
     [[nodiscard]] const RequestPolicy& policy() const noexcept;
 
     void setPolicy(const RequestPolicy& policy) noexcept;
-    void setBusy(bool busy) noexcept;
-    void setCurrentReply(QNetworkReply* reply);
+    void trackReply(QNetworkReply* reply);
 
     void prepareNewRequest();
     void reset();
@@ -43,7 +39,14 @@ public:
     [[nodiscard]] int calculateRetryDelayMs(const CloudApiResponse& res) const;
     void incrementRetryCount() noexcept;
 
+signals:
+    void busyChanged();
+    void retryRequested();
+    void responseReady(const CloudApiResponse& response);
+
 private:
+    void setBusy(bool busy);
+    QTimer m_retryTimer;
     RequestPolicy m_policy;
     QPointer<QNetworkReply> m_currentReply;
     int m_retryCount = 0;

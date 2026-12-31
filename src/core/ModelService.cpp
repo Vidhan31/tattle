@@ -64,6 +64,7 @@ void ModelService::setTranscribeClient(TranscribeSttClient* client) {
 
     if (m_transcribeClient) {
         connect(m_transcribeClient, &TranscribeSttClient::modelStatusChanged, this, &ModelService::modelStatusChanged);
+        connect(m_transcribeClient, &TranscribeSttClient::modelStatusChanged, this, &ModelService::modelCatalogChanged);
         connect(m_transcribeClient, &AbstractSttClient::busyChanged, this, &ModelService::modelStatusChanged);
         connect(m_transcribeClient, &TranscribeSttClient::computeDeviceChanged, this,
                 &ModelService::computeDeviceChanged);
@@ -201,6 +202,13 @@ QString ModelService::modelCatalogJson() const {
         entry[u"sizeFormatted"_s] = item.sizeFormatted;
         entry[u"memoryFormatted"_s] = item.memoryFormatted;
         entry[u"description"_s] = item.description;
+        const auto capabilities = m_transcribeClient ? m_transcribeClient->capabilitiesFor(item)
+                                                     : OfflineCapabilities {.languages = item.languageHints,
+                                                                            .supportsTranscriptStyle =
+                                                                                !item.transcriptStyleSetting.isEmpty()};
+        entry[u"languageHints"_s] = QJsonArray::fromStringList(capabilities.languages);
+        entry[u"languageSetting"_s] = item.languageSetting.toString();
+        entry[u"supportsTranscriptStyle"_s] = capabilities.supportsTranscriptStyle;
         entry[u"isInstalled"_s] = item.isInstalled;
         entry[u"isSelected"_s] = item.isInstalled && item.id == selectedId;
         entry[u"isDownloading"_s] = item.isDownloading;
