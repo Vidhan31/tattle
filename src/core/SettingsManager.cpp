@@ -1104,7 +1104,8 @@ QVariant SettingsManager::getSetting(const QString& key, const QVariant& default
     }
 
     if (isModelPreference(key)) {
-        return QSettings().value(key, defaultValue);
+        const QString fallback = key == SettingsKeys::kCohereTranscriptStyle ? u"verbatim"_s : u"auto"_s;
+        return QSettings().value(key, defaultValue.isValid() ? defaultValue : QVariant(fallback));
     }
     return defaultValue;
 }
@@ -1153,9 +1154,9 @@ QVariantMap SettingsManager::allSettings() const {
     map.insert(SettingsKeys::kCloudActiveProvider.toString(), m_cloudRouterConfig.activeProvider);
     map.insert(SettingsKeys::kTranscribeSelectedModel.toString(), m_transcribeConfig.selectedModel);
     for (const auto key : SettingsKeys::kOfflineLanguageKeys) {
-        map.insert(key.toString(), getSetting(key.toString(), u"auto"_s));
+        map.insert(key.toString(), getSetting(key.toString()));
     }
     const QString cohereTranscriptStyleKey = SettingsKeys::kCohereTranscriptStyle.toString();
-    map.insert(cohereTranscriptStyleKey, getSetting(cohereTranscriptStyleKey, u"verbatim"_s));
+    map.insert(cohereTranscriptStyleKey, getSetting(cohereTranscriptStyleKey));
     return map;
 }

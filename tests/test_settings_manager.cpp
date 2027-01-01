@@ -213,6 +213,16 @@ private slots:
         QCOMPARE(changed.count(), 1);
     }
 
+    void testUnsetOfflinePreferencesHaveDefaults() {
+        SettingsManager manager;
+        SettingsService service(&manager);
+
+        QCOMPARE(service.getSetting(u"Transcribe/TinyAsrLanguage"_s).variant(), QVariant(u"auto"_s));
+        QCOMPARE(service.getSetting(u"Transcribe/CohereLanguage"_s).variant(), QVariant(u"auto"_s));
+        QCOMPARE(service.getSetting(u"Transcribe/WhisperLanguage"_s).variant(), QVariant(u"auto"_s));
+        QCOMPARE(service.getSetting(u"Transcribe/CohereTranscriptStyle"_s).variant(), QVariant(u"verbatim"_s));
+    }
+
     void testSettingsServiceIntegration() {
         SettingsManager manager;
         SettingsService service(&manager);
