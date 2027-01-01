@@ -1,6 +1,6 @@
 pkgbase = tattle
 	pkgdesc = Fast and modern speech-to-text desktop application
-	pkgver = 1.2.0
+	pkgver = 1.2.1
 	pkgrel = 1
 	url = https://github.com/Vidhan31/tattle
 	install = tattle.install
@@ -31,7 +31,7 @@ pkgbase = tattle
 	depends = hicolor-icon-theme
 	options = !debug
 	options = strip
-	source = tattle-1.2.0.tar.gz::https://github.com/Vidhan31/tattle/archive/v1.2.0.tar.gz
-	sha256sums = 945e6dda130fb597389d828384ce5d097fe2988327578a243cf341cce207d734
+	source = tattle-1.2.1.tar.gz::https://github.com/Vidhan31/tattle/archive/v1.2.1.tar.gz
+	sha256sums = 5ad6b69d9b816dcca179859cf9b597113034a5f91b0ccc0e2833ca02c47a4aa4
 
 pkgname = tattle
